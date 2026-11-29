@@ -92,7 +92,20 @@ def _fetch_page(page: int) -> list[dict]:
 
 
 def fetch_all_quotes() -> dict[str, dict]:
-    """全市场快照 {code: {price,chg,mcap,amount,name}}。新浪分页，约 55 页。"""
+    """全市场快照 {code: {price,chg,mcap,amount,name}}。新浪分页，约 55 页。
+
+    调用日志按**整轮聚合**记一条（rows=返回家数、params 带页数）——若逐页记录，
+    每 10 分钟 slot 一次的采集会产生 ~70 行洪泛。
+    """
+    from crawler.extapi import tracked
+    with tracked('sina', 'quotes_paged') as t:
+        out = _fetch_all_quotes_impl()
+        t['rows'] = len(out)
+        return out
+
+
+def _fetch_all_quotes_impl() -> dict[str, dict]:
+    """新浪分页全量拉取（日志由外层 fetch_all_quotes 聚合记录）。"""
     out: dict[str, dict] = {}
     failed = 0
     for page in range(1, 80):

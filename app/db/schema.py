@@ -594,6 +594,28 @@ CREATE INDEX IF NOT EXISTS idx_lineage_type_time ON data_lineage (event_type, cr
 CREATE INDEX IF NOT EXISTS idx_lineage_target ON data_lineage (target, created_at DESC);
 """
 
+# ── 外部接口调用日志（extapi）──
+# 全部外部数据源（tushare/baostock/东财/新浪/腾讯/雪球/财联社/见闻/巨潮/LLM）
+# 每次调用的旁路台账（参数摘要/行数/耗时/成败/调用方），由 crawler/extapi 包
+# 统一拦截写入；接口目录（厂商×类型）在 crawler/extapi/catalog.py 代码里，
+# 不建 DB 表。保留 90 天，flusher 线程内每日清理。
+CREATE_EXT_API_CALL_LOG = """
+CREATE TABLE IF NOT EXISTS ext_api_call_log (
+    id          BIGSERIAL PRIMARY KEY,
+    vendor      VARCHAR(24) NOT NULL,    -- tushare/baostock/eastmoney/sina/tencent/xueqiu/cls/wallstreetcn/cninfo/llm
+    api         VARCHAR(64) NOT NULL,    -- 接口名（daily/query_trade_dates/zt_pool…；未登记为 '(未登记)'）
+    ok          BOOLEAN NOT NULL DEFAULT true,
+    rows        INTEGER,                 -- 返回行数（HTTP 源为条目数，未知 NULL）
+    duration_ms INTEGER,
+    params      JSONB DEFAULT '{}'::jsonb,  -- 参数摘要（≤1KB，敏感键剔除；LLM 只记 model/tokens）
+    error       VARCHAR(300),
+    source      VARCHAR(80),             -- 调用方：模块名 / DAG 节点 / 补数任务
+    created_at  TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_eacl_time ON ext_api_call_log (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_eacl_api ON ext_api_call_log (vendor, api, created_at DESC);
+"""
+
 # ── 下载历史（v2.0 重构 迭代 3.1）──
 
 
@@ -2027,6 +2049,7 @@ ALL_TABLES = [
     ("macro_indicator", CREATE_MACRO_INDICATOR),
     ("index_valuation", CREATE_INDEX_VALUATION),
     ("market_sentiment_daily", CREATE_MARKET_SENTIMENT_DAILY),
+    ("ext_api_call_log", CREATE_EXT_API_CALL_LOG),
 ]
 
 

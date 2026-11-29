@@ -238,6 +238,8 @@ app.include_router(dbex_router, prefix="/api")
 from app.api.admin import router as admin_router
 app.include_router(admin_router, prefix="/api")
 app.include_router(lineage_router, prefix="/api")
+from app.api.ext_api import router as ext_api_router
+app.include_router(ext_api_router, prefix="/api")
 app.include_router(dag_types_router)  # /api/dag 已含前缀
 app.include_router(dag_flows_router)  # /api/dag 已含前缀
 app.include_router(feishu_router)  # /webhook/feishu 不带 /api 前缀

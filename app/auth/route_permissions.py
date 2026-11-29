@@ -117,6 +117,7 @@ ROUTE_RULES: list[RouteRule] = [
     _r("GET", r"/api/kepl/functions", "research.kepl.view"),
     _r("POST", r"/api/kepl/parse", "research.kepl.view"),
     _r("GET", r"/api/lineage(?:/.*)?", "research.lineage.view"),
+    _r("GET", r"/api/ext_api(?:/.*)?", "system.extapi.view"),
 
     # ── 模型 ──
     _r("GET", r"/api/v1/models.*", "model.view"),

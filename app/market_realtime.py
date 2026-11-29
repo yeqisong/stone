@@ -201,16 +201,27 @@ def fetch_sina_min5(symbol: str, datalen: int = 600) -> list[dict]:
 
     新浪与 treemap 同源直连（requests），600 根 ≈ 12 个交易日，量能同期对比用。
     """
-    r = requests.get(
-        _SINA_KLINE_URL,
-        params={"symbol": symbol, "scale": "5", "ma": "no", "datalen": datalen},
-        headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"},
-        timeout=(3, 12),
-    )
-    r.raise_for_status()
-    rows = r.json() or []
+    from crawler.extapi import record_http
+    t0 = time.time()
+    try:
+        r = requests.get(
+            _SINA_KLINE_URL,
+            params={"symbol": symbol, "scale": "5", "ma": "no", "datalen": datalen},
+            headers={"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn/"},
+            timeout=(3, 12),
+        )
+        r.raise_for_status()
+        rows = r.json() or []
+    except Exception as e:
+        record_http(url=_SINA_KLINE_URL, ok=False, error=str(e),
+                    duration_ms=int((time.time() - t0) * 1000), params={"symbol": symbol})
+        raise
     if not isinstance(rows, list) or not rows:
+        record_http(url=_SINA_KLINE_URL, ok=False, error="无数据",
+                    duration_ms=int((time.time() - t0) * 1000), params={"symbol": symbol})
         raise RuntimeError(f"新浪 5 分钟K 无数据: {symbol}")
+    record_http(url=_SINA_KLINE_URL, ok=True, rows=len(rows),
+                duration_ms=int((time.time() - t0) * 1000), params={"symbol": symbol})
     return rows
 
 

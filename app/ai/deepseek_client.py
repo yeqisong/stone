@@ -34,15 +34,20 @@ def _get_api_key() -> str:
 
 
 def get_client() -> OpenAI | None:
-    """获取 DeepSeek 客户端。API Key 未配置时返回 None。"""
+    """获取 DeepSeek 客户端。API Key 未配置时返回 None。
+
+    调用日志统一拦截：客户端创建点包一层代理，chat.completions 调用自动落
+    ext_api_call_log（只记 model/tokens，不记消息正文）。
+    """
     global _client
     if _client is None:
         api_key = _get_api_key()
         if api_key:
-            _client = OpenAI(
+            from crawler.extapi import trace_llm_client
+            _client = trace_llm_client(OpenAI(
                 api_key=api_key,
                 base_url=settings.DEEPSEEK_BASE_URL,
-            )
+            ), vendor='llm')
     return _client
 
 

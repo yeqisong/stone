@@ -62,8 +62,12 @@ def sync_from_baostock(db_session, start_year: int = None, end_year: int = None)
     UPSERT 语义：若 baostock 更新了节假日安排，DB 自动跟随更新。
     幂等，可重复执行。
     """
-    import baostock as bs
+    import baostock as _bs_sdk
     from loguru import logger
+    from crawler.extapi import trace_module
+    # 调用日志统一拦截：本函数的 bs.* 调用经代理落 ext_api_call_log
+    bs = trace_module(_bs_sdk, ('login', 'query_trade_dates', 'logout'),
+                      vendor='baostock')
     today = date.today()
     if start_year is None:
         start_year = today.year - 5

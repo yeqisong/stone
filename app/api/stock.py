@@ -1041,6 +1041,15 @@ _TAPE_HEADERS = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://gu.qq.com/'}
 
 def _fetch_tape_pages(symbol: str, pages: int = 2) -> tuple[str | None, list[dict]]:
     """拉取最近 N 页逐笔；返回 (trade_date, ticks)。单页约 100+ 笔，2 页约 4 分钟。"""
+    from crawler.extapi import tracked
+    with tracked('tencent', 'stock_tape', params={'symbol': symbol, 'pages': pages}) as t:
+        trade_date, ticks = _fetch_tape_pages_impl(symbol, pages)
+        t['rows'] = len(ticks)
+        return trade_date, ticks
+
+
+def _fetch_tape_pages_impl(symbol: str, pages: int = 2) -> tuple[str | None, list[dict]]:
+    """逐页拉取实现（调用日志由外层 _fetch_tape_pages 聚合记录）。"""
     base = 'https://stock.gtimg.cn/data/index.php'
     r = requests.get(base, params={'appn': 'detail', 'action': 'timeline', 'c': symbol},
                      headers=_TAPE_HEADERS, timeout=(4, 8))

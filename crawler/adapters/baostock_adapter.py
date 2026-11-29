@@ -14,13 +14,19 @@ import time
 import random
 from typing import List, Optional, Dict
 
-import baostock as bs
+import baostock as _bs_sdk
 from loguru import logger
 
 from crawler.adapters.base import (
     DataSourceAdapter, KlineRow, IndexKlineRow,
     FundamentalRow, StockInfo,
 )
+from crawler.extapi import trace_module
+
+# 调用日志统一拦截：SDK 模块导入处包一层代理，全部 bs.* 调用自动落 ext_api_call_log
+bs = trace_module(_bs_sdk, ('login', 'logout', 'query_profit_data', 'query_growth_data',
+                            'query_history_k_data_plus', 'query_trade_dates'),
+                  vendor='baostock')
 
 DELAY_MIN = 0.3
 DELAY_MAX = 0.7

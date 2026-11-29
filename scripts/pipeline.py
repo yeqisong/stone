@@ -4709,8 +4709,9 @@ def dag_task_macro_daily(trade_date=None, **kw):
         from app.config import settings as _st5
         from app.db.connection import get_sync_db
         from crawler.adapters.tushare_quota import TushareQuota
+        from crawler.extapi import trace_pro_api
 
-        pro = ts.pro_api(_st5.TUSHARE_TOKEN)
+        pro = trace_pro_api(ts.pro_api(_st5.TUSHARE_TOKEN))
         quota = TushareQuota.get()
         db = get_sync_db()
         stats = {'index_rows': 0, 'macro_rows': 0, 'errors': [], 'stop': ''}

@@ -124,7 +124,8 @@ def apply_fix(db, codes, progress_cb=None):
     """
     import tushare as ts
     from crawler.adapters.tushare_quota import TushareQuota
-    pro = ts.pro_api(settings.TUSHARE_TOKEN)
+    from crawler.extapi import trace_pro_api
+    pro = trace_pro_api(ts.pro_api(settings.TUSHARE_TOKEN))
     quota = TushareQuota.get()
 
     changed = {}

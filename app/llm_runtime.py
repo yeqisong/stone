@@ -30,8 +30,12 @@ def build_client(api_key: str = '', base_url: str = '', *, session_id: str = 'st
     headers = {}
     if 'opencode.ai' in (base_url or ''):
         headers = {'x-opencode-session': session_id, 'User-Agent': APP_UA}
-    return OpenAI(api_key=api_key, base_url=base_url, timeout=timeout,
-                  default_headers=headers or None)
+    client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout,
+                    default_headers=headers or None)
+    # 调用日志统一拦截：客户端创建点包一层代理（Agent/批量打分/摘要全走这里），
+    # chat.completions 调用自动落 ext_api_call_log（只记 model/tokens，不记消息正文）
+    from crawler.extapi import trace_llm_client
+    return trace_llm_client(client, vendor='llm')
 
 CFG_KEY = "llm_config"
 DEFAULTS = {"rpm": 6, "workers": 2}
