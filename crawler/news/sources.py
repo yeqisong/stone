@@ -73,21 +73,33 @@ def _rebuild_session(reason: str = ''):
 
 
 def _session_request(method: str, url: str, **kw):
-    """全局会话请求唯一入口（带自愈）。"""
+    """全局会话请求唯一入口（带自愈）。调用日志经 record_http 统一落库
+    （东财/财联社/见闻/巨潮在此归户，em_get 与 em_quote 均经此出口，不重复计数）。"""
     global _SESSION_CREATED
     if time.time() - _SESSION_CREATED > _SESSION_MAX_AGE:
         _rebuild_session(f'超龄 {int((time.time() - _SESSION_CREATED) / 3600)}h')
-    try:
+
+    from crawler.extapi import record_http
+
+    def _go():
         if method == 'POST':
             return _SESSION.post(url, **kw)
         return _SESSION.get(url, **kw)
+
+    t0 = time.time()
+    try:
+        r = _go()
     except Exception as e:
         if not _is_conn_error(e):
+            record_http(url=url, ok=False, error=str(e),
+                        duration_ms=int((time.time() - t0) * 1000))
             raise
         _rebuild_session(f'连接异常 {str(e)[:90]}')
-        if method == 'POST':
-            return _SESSION.post(url, **kw)
-        return _SESSION.get(url, **kw)
+        r = _go()  # 重建会话后的重试：只记最终一次结果
+    record_http(url=url, ok=(getattr(r, 'status_code', 0) or 0) < 400,
+                status=getattr(r, 'status_code', None),
+                duration_ms=int((time.time() - t0) * 1000))
+    return r
 
 
 def bj_now() -> datetime.datetime:

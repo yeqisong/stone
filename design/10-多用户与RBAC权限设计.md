@@ -353,6 +353,7 @@ Request
 | 角色管理 | `/api/admin/roles` | `system.role.manage` | 系统角色不可删；权限变更 bump perm_version |
 | 权限目录 | `GET /api/admin/permissions` | `system.role.manage` | 返回功能树；前端角色编辑器使用 |
 | 审计查询 | `GET /api/admin/audit` | `system.audit.view` | 只读；不可删除 |
+| 外部接口目录/日志 | `GET /api/ext_api/catalog`、`/api/ext_api/logs` | `system.extapi.view` | 只读；日志保留 90 天（crawler/extapi 自动清理） |
 
 ---
 
@@ -476,6 +477,7 @@ SupportSession（管理员 → 目标用户，限时只读，带理由）
 | `system.user.manage` | 用户管理 | admin | — | tab `y` 用户（后台组） | `/api/admin/users*` | A | — | 不能禁用最后一个 admin |
 | `system.role.manage` | 角色/权限管理 | admin | — | tab `z` 角色权限（后台组） | `/api/admin/roles*`、`GET /api/admin/permissions` | A | — | 防提权：只能授予自己拥有的权限 |
 | `system.audit.view` | 审计日志 | admin | — | tab `h` 审计（后台组） | `GET /api/admin/audit` | A | — | 只读、不可删 |
+| `system.extapi.view` | 外部接口监控 | admin | — | tab `ea` 外部接口（后台组） | `GET /api/ext_api/catalog`、`GET /api/ext_api/logs` | A | — | 只读；接口目录（厂商×类型）+ 调用日志，日志保留 90 天 |
 | `admin.support.view` | 支持模式 | sensitive | — | 用户页内“支持会话” | `POST /api/admin/support/sessions`、`DELETE .../{id}` | A（默认 ○）/S | support（运行时） | 限时只读、理由、审计；`support` 不是持久化 scope，见 §6.6 |
 
 > **后台管理分组（导航约定）**：`用户 y`、`角色权限 z`、`审计 h`、`系统设置 o` 属于纯后台能力，统一放在现有【数据 w】之后，并用 `|` 与前面的管理组（模型/函数/特征/DAG/数据）分隔。仅 admin 可见；如果当前用户没有任何后台 tab，则分隔符不渲染。移动端“管理”抽屉用分组标题代替字面 `|`。
@@ -622,6 +624,7 @@ SupportSession（管理员 → 目标用户，限时只读，带理由）
 | `system.sync_date` | ✔ | ✔ | — | — | — | — |
 | `system.dbexplorer.view` | ✔ | — | — | — | — | — |
 | `system.audit.view` | ✔ | — | — | — | — | — |
+| `system.extapi.view` | ✔ | — | — | — | — | — |
 | `system.user.manage` | ✔ | — | — | — | — | — |
 | `system.role.manage` | ✔ | — | — | — | — | — |
 | `model.alerts.view` | ✔ | ✔ | — | — | — | — |
@@ -1630,7 +1633,7 @@ SELECT count(*) FROM permissions WHERE parent_id IS NULL AND code NOT IN
    'research.treemap.view','research.stock.view','research.signal.view',
    'research.cb.view','research.news.view','research.kepl.view','research.lineage.view',
    'model.view','feature.view','function.view','dag.view','agent.use',
-   'system.status.view','system.settings.view','system.audit.view',
+   'system.status.view','system.settings.view','system.audit.view','system.extapi.view',
    'system.user.manage','system.role.manage','admin.support.view',
    'public.login','public.health','public.version','public.feishu','ws.connect');
 ```
@@ -2022,6 +2025,7 @@ class WSClient:
 | `PUT /api/admin/roles/{id}/permissions` | `system.role.manage` | 保存角色权限（含 scope/conditions） |
 | `GET /api/admin/permissions` | `system.role.manage` | 功能节点树 |
 | `GET /api/admin/audit` | `system.audit.view` | 审计查询 |
+| `GET /api/ext_api/catalog`、`GET /api/ext_api/logs` | `system.extapi.view` | 外部接口目录/调用日志 |
 | `POST /api/admin/support/sessions` | `admin.support.view` | 创建支持会话 |
 | `DELETE /api/admin/support/sessions/{id}` | `admin.support.view` | 撤销支持会话 |
 | `GET /api/admin/support/sessions` | `admin.support.view` | 我的支持会话 |
@@ -2100,6 +2104,7 @@ class WSClient:
 | `system.stats.refresh` | `POST /api/refresh_stats` |
 | `system.sync_date` | `POST /api/data_status/sync_date` |
 | `system.audit.view` | `GET /api/admin/audit` |
+| `system.extapi.view` | `GET /api/ext_api/catalog`、`GET /api/ext_api/logs` |
 | `system.user.manage` | `/api/admin/users*` |
 | `system.role.manage` | `/api/admin/roles*`、`GET /api/admin/permissions` |
 | `admin.support.view` | `/api/admin/support/sessions*` |
@@ -2231,6 +2236,7 @@ class Principal:
 | 后台 | `y` | 用户 | `system.user.manage` | A | 纯后台：账号/角色分配/支持会话入口 |
 | 后台 | `z` | 角色权限 | `system.role.manage` | A | 纯后台：角色/权限树/条件 |
 | 后台 | `h` | 审计 | `system.audit.view` | A | 纯后台：审计查询/详情 |
+| 后台 | `ea` | 外部接口 | `system.extapi.view` | A | 纯后台：接口目录（厂商×类型）/调用日志 |
 | 后台 | `o` | 系统设置 | `system.settings.view` | A | 纯后台：全局策略/LLM/配额；个人设置走用户菜单 |
 
 **桌面导航（admin）**：
@@ -2255,6 +2261,7 @@ class Principal:
 | `y` | `#/admin/users` | 用户管理 - K道 | `system.user.manage` | 支持会话入口 |
 | `z` | `#/admin/roles` | 角色权限 - K道 | `system.role.manage` | 角色 + 权限树 |
 | `h` | `#/admin/audit` | 审计 - K道 | `system.audit.view` | 只读 |
+| `ea` | `#/ext-api` | 外部接口 - K道 | `system.extapi.view` | 只读；目录+调用日志 |
 | `o` | `#/admin/settings` | 系统设置 - K道 | `system.settings.view` | 全局设置；个人设置走用户菜单 |
 - `nav.js` 解析到无权限 tab 时重定向到第一个有权限的 tab，不闪烁。
 - **容器页的二次控制**（`rt` 实时页，design/14）：一级入口只看 `research.realtime.view`；页内分区各自再看

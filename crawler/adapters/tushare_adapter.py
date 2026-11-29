@@ -68,7 +68,9 @@ class TuShareAdapter(DataSourceAdapter):
         import tushare as ts
         from app.config import settings
         ts.set_token(settings.TUSHARE_TOKEN)
-        self._pro = ts.pro_api()
+        # 调用日志统一拦截：客户端创建点包一层代理，全部端点调用自动落 ext_api_call_log
+        from crawler.extapi import trace_pro_api
+        self._pro = trace_pro_api(ts.pro_api())
         self._name_cache: Dict[str, str] = {}
         self.quota = TushareQuota.get()
 

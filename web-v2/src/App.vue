@@ -96,6 +96,7 @@
           <div v-if="nav.tab==='y'" style="flex:1;min-height:0;display:flex;flex-direction:column"><AdminUsersView /></div>
           <div v-if="nav.tab==='z'" style="flex:1;min-height:0;display:flex;flex-direction:column"><AdminRolesView /></div>
           <div v-if="nav.tab==='h'" style="flex:1;min-height:0;display:flex;flex-direction:column"><AdminAuditView /></div>
+          <div v-if="nav.tab==='ea'" style="flex:1;min-height:0;display:flex;flex-direction:column"><ExtApiView /></div>
           <div v-if="nav.tab==='o'" style="flex:1;min-height:0;display:flex;flex-direction:column"><AdminSettingsView /></div>
           <div v-if="nav.tab==='j'" style="flex:1;min-height:0;display:flex;flex-direction:column"><SupportView /></div>
           </template>
@@ -285,6 +286,7 @@ import FlowRunView from './components/FlowRunView.vue'
 import AdminUsersView from './components/AdminUsersView.vue'
 import AdminRolesView from './components/AdminRolesView.vue'
 import AdminAuditView from './components/AdminAuditView.vue'
+import ExtApiView from './components/ExtApiView.vue'
 import AdminSettingsView from './components/AdminSettingsView.vue'
 import SupportView from './components/SupportView.vue'
 
@@ -334,6 +336,7 @@ const allBackendTabs = [
   { key: 'y', label: '用户', icon: 'user', perm: 'system.user.manage' },
   { key: 'z', label: '角色权限', icon: 'shield', perm: 'system.role.manage' },
   { key: 'h', label: '审计', icon: 'file-text', perm: 'system.audit.view' },
+  { key: 'ea', label: '外部接口', icon: 'link', perm: 'system.extapi.view' },
   { key: 'o', label: '系统设置', icon: 'sliders', perm: 'system.settings.view' },
   { key: 'j', label: '支持', icon: 'shield', perm: 'admin.support.view' },
 ]
@@ -509,6 +512,7 @@ const pageMeta = computed(() => ({
   y: { title: '用户', sub: '账号、角色与支持会话' },
   z: { title: '角色权限', sub: '角色模板与功能节点' },
   h: { title: '审计', sub: '操作与权限变更留痕' },
+  ea: { title: '外部接口', sub: '外部数据源接口目录与调用日志' },
   o: { title: '系统设置', sub: '全局策略、LLM 与配额' },
   j: { title: '支持', sub: '跨用户只读支持会话' },
 }[nav.tab] || null))
@@ -533,6 +537,7 @@ const titleMap = {
   y: '用户管理 - K道',
   z: '角色权限 - K道',
   h: '审计 - K道',
+  ea: '外部接口 - K道',
   j: '支持模式 - K道',
   o: '系统设置 - K道',
 }

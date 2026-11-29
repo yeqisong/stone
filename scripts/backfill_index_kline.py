@@ -56,12 +56,13 @@ def main():
     from app.db.connection import get_sync_db
     from crawler.adapters.base import IndexKlineRow
     from crawler.adapters.tushare_quota import QuotaExhausted, TushareQuota
+    from crawler.extapi import trace_pro_api
     from crawler.writers import batch_upsert_index_kline
 
     codes = [c.strip() for c in args.codes.split(',') if c.strip()]
     start_d = date.fromisoformat(args.start)
     end_d = date.fromisoformat(args.end) if args.end else date.today()
-    pro = ts.pro_api(settings.TUSHARE_TOKEN)
+    pro = trace_pro_api(ts.pro_api(settings.TUSHARE_TOKEN))
     quota = TushareQuota.get()
     db = get_sync_db()
 

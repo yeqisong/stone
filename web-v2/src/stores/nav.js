@@ -69,6 +69,7 @@ export const useNavStore = defineStore('nav', () => {
     if (path === '/admin/users') { tab.value = 'y'; return }
     if (path === '/admin/roles') { tab.value = 'z'; return }
     if (path === '/admin/audit') { tab.value = 'h'; return }
+    if (path === '/ext-api') { tab.value = 'ea'; return }
     if (path === '/admin/settings') { tab.value = 'o'; return }
     if (path === '/support') { tab.value = 'j'; return }
     if (path.startsWith('/models')) {
@@ -87,7 +88,7 @@ export const useNavStore = defineStore('nav', () => {
     }
     // 个股页旧雷达视图（tab=radar）→ 实时页持仓区
     if (path === '/stocks' && q('tab') === 'radar') { enterRealtime('map'); return }
-    const map = {'':'p','/':'p','/market':'m','/signals':'s','/stocks':'l','/status':'x','/models':'a','/functions':'f','/features':'e','/dag-flows':'g','/portfolio':'p','/dbx':'w','/news':'n','/agent':'i','/bonds':'b','/k':'k','/admin/users':'y','/admin/roles':'z','/admin/audit':'h','/admin/settings':'o','/support':'j'}
+    const map = {'':'p','/':'p','/market':'m','/signals':'s','/stocks':'l','/status':'x','/models':'a','/functions':'f','/features':'e','/dag-flows':'g','/portfolio':'p','/dbx':'w','/news':'n','/agent':'i','/bonds':'b','/k':'k','/admin/users':'y','/admin/roles':'z','/admin/audit':'h','/ext-api':'ea','/admin/settings':'o','/support':'j'}
     tab.value = map[path] || 'p'
     if (path === '/dag-flows') flowId.value = null
   }
@@ -164,6 +165,7 @@ export const useNavStore = defineStore('nav', () => {
       case 'y': target = '/admin/users'; break
       case 'z': target = '/admin/roles'; break
       case 'h': target = '/admin/audit'; break
+      case 'ea': target = '/ext-api'; break
       case 'o': target = '/admin/settings'; break
       case 'i': target = '/agent'; break
       case 'n': {

@@ -13,6 +13,7 @@ import datetime
 import html
 import os
 import re
+import time
 from dataclasses import dataclass, field
 
 from curl_cffi import requests as cffi_requests
@@ -186,16 +187,29 @@ class XueqiuAdapter:
         if not self.ready():
             return FetchResult(error='no cookie')
         def _do():
-            return self._session.get(
-                API,
-                params={'symbol': to_xq_symbol(code), 'count': count, 'page': page,
-                        'sort': 'time', 'source': 'all', 'q': ''},
-                headers={'User-Agent': UA,
-                         'Referer': f'https://xueqiu.com/S/{to_xq_symbol(code)}',
-                         'Accept': 'application/json',
-                         'Cookie': self.cookie_header},
-                timeout=15,
-            )
+            # 调用日志统一拦截：每次实际请求经 record_http 落库
+            from crawler.extapi import record_http
+            t0 = time.time()
+            try:
+                r = self._session.get(
+                    API,
+                    params={'symbol': to_xq_symbol(code), 'count': count, 'page': page,
+                            'sort': 'time', 'source': 'all', 'q': ''},
+                    headers={'User-Agent': UA,
+                             'Referer': f'https://xueqiu.com/S/{to_xq_symbol(code)}',
+                             'Accept': 'application/json',
+                             'Cookie': self.cookie_header},
+                    timeout=15,
+                )
+            except Exception as e:
+                record_http(url=API, ok=False, error=str(e),
+                            duration_ms=int((time.time() - t0) * 1000),
+                            params={'code': code, 'page': page})
+                raise
+            record_http(url=API, ok=(r.status_code == 200), status=r.status_code,
+                        duration_ms=int((time.time() - t0) * 1000),
+                        params={'code': code, 'page': page})
+            return r
         try:
             try:
                 r = _do()

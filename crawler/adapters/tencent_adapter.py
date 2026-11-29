@@ -23,6 +23,22 @@ import requests
 
 logger = logging.getLogger(__name__)
 
+
+def _traced_get(url: str, **kw):
+    """requests.get + 调用日志：腾讯侧所有 HTTP 请求统一走这里，经 record_http 落库。"""
+    from crawler.extapi import record_http
+    t0 = time.time()
+    try:
+        r = requests.get(url, **kw)
+    except Exception as e:
+        record_http(url=url, ok=False, error=str(e),
+                    duration_ms=int((time.time() - t0) * 1000))
+        raise
+    record_http(url=url, ok=(getattr(r, 'status_code', 0) or 0) < 400,
+                status=getattr(r, 'status_code', None),
+                duration_ms=int((time.time() - t0) * 1000))
+    return r
+
 # (host, path) —— 同一后端三入口，限流各自独立
 _HOSTS = [
     ('https://ifzq.gtimg.cn', '/appstock/app/kline/mkline'),
@@ -59,9 +75,9 @@ def minute_kline(code: str, period: str = 'm5', count: int = 120,
         if _down_until.get(host, 0) > time.time():
             continue
         try:
-            r = requests.get(host + path, params={'param': param},
-                             headers={'User-Agent': _UA, 'Referer': 'https://gu.qq.com/'},
-                             timeout=(5, 15))
+            r = _traced_get(host + path, params={'param': param},
+                            headers={'User-Agent': _UA, 'Referer': 'https://gu.qq.com/'},
+                            timeout=(5, 15))
         except requests.RequestException as e:
             errors.append(f'{host}: {type(e).__name__}')
             _down_until[host] = time.time() + _COOLDOWN_S
@@ -235,7 +251,7 @@ def realtime_quotes(codes, security_type: str = 'stock') -> dict[str, dict]:
         errors = []
         for host in _QUOTE_HOSTS:
             try:
-                r = requests.get(
+                r = _traced_get(
                     f'{host}/q={",".join(chunk)}',
                     headers={'User-Agent': _UA, 'Referer': 'https://gu.qq.com/'},
                     timeout=(5, 10))
@@ -307,8 +323,8 @@ def minute_trend(code: str, security_type: str = 'index') -> dict:
     errors: list[str] = []
     for host in ('https://web.ifzq.gtimg.cn', 'https://ifzq.gtimg.cn'):
         try:
-            r = requests.get(f'{host}/appstock/app/minute/query',
-                             params={'code': symbol}, headers=h, timeout=(3, 10))
+            r = _traced_get(f'{host}/appstock/app/minute/query',
+                            params={'code': symbol}, headers=h, timeout=(3, 10))
             r.raise_for_status()
             payload = json.loads(r.text).get('data', {}).get(symbol) or {}
             parsed = _parse_minute_payload(payload, symbol)

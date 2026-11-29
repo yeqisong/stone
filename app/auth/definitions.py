@@ -607,6 +607,15 @@ PERMISSION_NODES = [
         'note': '只读、不可删',
     },
     {
+        'code': 'system.extapi.view',
+        'name': '外部接口监控',
+        'type': 'admin',
+        'parent': None,
+        'route': 'ea',
+        'api': 'GET /api/ext_api/catalog、GET /api/ext_api/logs',
+        'note': '外部数据源接口目录与调用日志，只读；日志保留 90 天（crawler/extapi 自动清理）',
+    },
+    {
         'code': 'admin.support.view',
         'name': '支持模式',
         'type': 'sensitive',
@@ -763,6 +772,7 @@ ROLE_PERMISSIONS = {
         ('system.backfill.execute', 'global', False),
         ('system.backfill.view', 'global', False),
         ('system.dbexplorer.view', 'global', False),
+        ('system.extapi.view', 'global', False),
         ('system.role.manage', 'global', False),
         ('system.settings.edit', 'global', False),
         ('system.settings.view', 'global', False),
