@@ -7,16 +7,19 @@
                 role="tab" :aria-selected="tab === t.k" @click="emit('update:tab', t.k)">{{ t.label }}</button>
       </div>
       <span class="rb-hint">{{ current.hint }}</span>
-      <button v-if="!stacked" type="button" class="rb-zoom" :title="zoomed ? '还原三区与分析带' : '放大分析带，收起上方三区'"
+      <button type="button" class="rb-zoom" :title="zoomed ? '还原三区与分析带' : '放大分析带，收起上方三区'"
               @click="emit('update:zoom', !zoomed)">
         <AppIcon :name="zoomed ? 'chevron-up' : 'chevron-down'" :size="12" /> {{ zoomed ? '还原' : '放大' }}
       </button>
     </header>
 
-    <div class="rb-body">
-      <!-- 资金地图：TreemapView 的分时市值模式（embedded）；日期跟盘面数据的所属交易日（休市日/盘前即最近交易日） -->
-      <TreemapView v-if="tab === 'map' && mapDate" embedded :initial-date="mapDate"
-                   @show-detail="(...a) => emit('show-detail', ...a)" @pick="onPick" />
+    <div class="rb-body" :class="{ 'rb-body-zoom': zoomed }">
+      <!-- 资金地图：TreemapView 的分时市值模式（embedded）；日期跟盘面数据的所属交易日（休市日/盘前即最近交易日）。
+           外层留白（树图画布贴边很难看），TreemapView embedded 以 height:100% 填充本容器 -->
+      <div v-if="tab === 'map' && mapDate" class="rb-map-wrap">
+        <TreemapView embedded :initial-date="mapDate"
+                     @show-detail="(...a) => emit('show-detail', ...a)" @pick="onPick" />
+      </div>
       <div v-else-if="tab === 'map'" class="rb-wait">等待数据…</div>
 
       <template v-else-if="!d">
@@ -136,8 +139,7 @@ const props = defineProps({
   tabs: { type: Array, default: () => [] },      // 当前用户可见的 tab（已按权限过滤，且保证含 tab）
   bigIdx: { type: String, default: '' },
   mapDate: { type: String, default: '' },        // 资金地图日期；空 = 盘面数据未到，先不挂树图
-  zoomed: { type: Boolean, default: false },
-  stacked: { type: Boolean, default: false },
+  zoomed: { type: Boolean, default: false },     // 放大：收起三区，分析带占满视口高
 })
 const emit = defineEmits(['update:tab', 'update:bigIdx', 'update:zoom', 'show-detail', 'pick'])
 
@@ -200,7 +202,11 @@ function onPick(p) {
 }
 .rb-zoom:hover { color: var(--c-text); border-color: var(--c-text-faint); background: var(--c-card-bg-hover); }
 
-.rb-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 整页滚动布局：分析带定高（默认 540px），放大时占满视口（三区已被 v-if 卸载） */
+.rb-body { height: 540px; display: flex; flex-direction: column; overflow: hidden; }
+.rb-body.rb-body-zoom { height: calc(100vh - 240px); }
+/* 资金地图 tab 外层留白：树图画布贴着分区边框很难看；其它 tab 的 pane 自带 padding */
+.rb-map-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px 12px; }
 .rb-pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 12px 8px; }
 .rb-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 4px; }
 .rb-pane-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0; min-height: 28px; font-size: var(--text-body); font-weight: 600; color: var(--c-text); }

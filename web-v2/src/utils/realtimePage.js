@@ -6,21 +6,19 @@ import { localSession, pollDelay } from './realtime'
 const API = window.location.origin
 
 /**
- * 实时页布局判定：驾驶舱（一屏放下）还是堆叠（整页滚动）。
- * 可用高度 ≈ 视口高 − 顶栏 56 − 导航 46 − 标题栏 61 − 内边距 46 ≈ 视口高 − 209；
- * 决策线 + 三区 + 分析带至少要 ~790px 才不憋屈，所以视口高 ≥ 1000 才走一屏模式。
- * 三区并排需要 ≥1100px 宽，否则单列。
+ * 实时页布局判定：三区是否并排（≥1100px 宽），否则单列堆叠。
+ * v3.30.2 用户拍板：不再做「一屏驾驶舱」——整页自然滚动 + 各区定高上限，
+ * 比把三区+分析带硬塞进一屏（表格/图表被压得没有留白）更耐看。
+ * 放大分析带的形态保留（收起三区，分析带占满视口高）。
  */
 export function useRealtimeLayout() {
-  const split = ref(false)
   const multiCol = ref(false)
   function update() {
-    split.value = window.innerHeight >= 1000 && window.innerWidth >= 1100
     multiCol.value = window.innerWidth >= 1100
   }
   onMounted(() => { update(); window.addEventListener('resize', update) })
   onUnmounted(() => window.removeEventListener('resize', update))
-  return { split, multiCol }
+  return { multiCol }
 }
 
 /**

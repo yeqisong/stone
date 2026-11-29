@@ -45,10 +45,11 @@
         <button type="button" class="rz-toggle" :class="{ on: onlyHoldings }" :title="onlyHoldings ? '显示全部关注池' : '只看持仓'"
                 @click="onlyHoldings = !onlyHoldings">{{ onlyHoldings ? '看全池' : '只看持仓' }}</button>
       </div>
-      <n-data-table class="rh-table" :class="{ 'rh-table-fill': !stacked }" :flex-height="!stacked"
-                    :max-height="stacked ? 520 : undefined"
-                    :columns="columns" :data="tableRows" size="small" :row-props="rowProps" :loading="loading"
-                    :bordered="false" :scroll-x="scrollX" />
+      <div class="rh-table-wrap">
+        <n-data-table class="rh-table" :max-height="520"
+                      :columns="columns" :data="tableRows" size="small" :row-props="rowProps" :loading="loading"
+                      :bordered="false" :scroll-x="colLevel.width" />
+      </div>
       <!-- 空态区分两种情况：关注池为空是新用户的正常状态（给下一步），快照失败才说稍后重试 -->
       <n-empty v-if="!loading && !rows.length && poolEmpty" description="自选与持仓都是空——先去个股页加自选或导入持仓，这里才会扫描" style="padding:20px" />
       <n-empty v-else-if="!loading && !rows.length" description="关注池暂无实时快照（稍后自动重试）" style="padding:20px" />
@@ -74,7 +75,6 @@ const props = defineProps({
   alerts: { type: Array, default: () => [] },   // 今日盘中提醒（risk_alerts it%，个人）
   alertsOn: { type: Boolean, default: false },  // 有 risk.alerts.view 权限才渲染提醒块
   loading: { type: Boolean, default: false },
-  stacked: { type: Boolean, default: false },   // 堆叠布局：表格定高内滚，不参与分区 flex
   error: { type: Boolean, default: false },     // 最近一次快照失败（保留上一帧时标出）
 })
 const emit = defineEmits(['show-detail'])
@@ -106,8 +106,11 @@ onMounted(() => {
 })
 onBeforeUnmount(() => { if (ro) ro.disconnect() })
 const ASSUMED_W = 560   // 首次测量前的保守假设（三栏并排时的常见栏宽）
-const colLevel = computed(() => radarColumnsFor(bodyW.value || ASSUMED_W))
-const scrollX = computed(() => (colLevel.value.width > (bodyW.value || ASSUMED_W) ? colLevel.value.width : undefined))
+// 表格包在 .rh-table-wrap（左右各留 12px 空白）里，可用的列宽要扣掉这 24px；
+// scroll-x 恒给 colLevel.width：naive-ui 走固定布局，列总数 ≤ 可用宽，不会再溢出分区
+const TABLE_MARGIN_X = 24
+const availW = computed(() => Math.max(0, (bodyW.value || ASSUMED_W) - TABLE_MARGIN_X))
+const colLevel = computed(() => radarColumnsFor(availW.value))
 
 // 单元格渲染（render 列 ellipsis 需自控）
 const ell = (txt, extra = {}) => {
@@ -163,11 +166,11 @@ function rowProps(row) {
 </script>
 
 <style scoped>
-.rt-col { display: flex; flex-direction: column; overflow: hidden; }
+.rt-col { display: flex; flex-direction: column; }
 
-/* 持仓信号块：最多占分区 46%，把剩余高度留给雷达表 */
+/* 持仓信号块：整页滚动布局里分区高度不定，% 上限失效——用定 px 上限，超长内部滚 */
 .rh-signals {
-  flex: 0 1 auto; min-height: 0; max-height: 46%; overflow-y: auto;
+  flex: 0 1 auto; min-height: 0; max-height: 220px; overflow-y: auto;
   padding: 6px 10px 4px; border-bottom: 1px solid var(--c-border);
 }
 .rh-sub {
@@ -205,8 +208,8 @@ function rowProps(row) {
 .rh-weight { text-align: right; color: var(--c-text-faint); }
 .rh-reason { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-faint); }
 
-/* 今日盘中提醒块：时间 + 标题正文两格；与持仓信号块分摊高度（各自 30%），表格仍占大头 */
-.rh-itblock { max-height: 30%; }
+/* 今日盘中提醒块：时间 + 标题正文两格；定 px 上限（同上），表格仍占大头 */
+.rh-itblock { max-height: 170px; }
 .rh-itblock.rh-itblock-empty { flex: 0 0 auto; }
 .rh-it { grid-template-columns: 40px minmax(0, 1fr); }
 .rh-it-t { color: var(--c-text-faint); font-variant-numeric: tabular-nums; }
@@ -217,8 +220,9 @@ function rowProps(row) {
 /* 数据所属交易日标注：盘前/休市日快照不是今天的，必须标出来（「更新 22:16」只是缓存时间） */
 .rh-datetag { margin-left: 6px; color: var(--c-warning); font-weight: 600; }
 
-.rh-table { flex-shrink: 0; }
-.rh-table-fill { flex: 1; min-height: 0; }
+/* 表格与分区边框留出左右空白（列宽计算已扣掉这 24px，见 availW）。
+   包一层而不是给表格 margin：n-data-table 根元素 width:100%，加 margin 会外溢出分区边框 */
+.rh-table-wrap { flex-shrink: 0; padding: 2px 12px 10px; }
 /* 密表：全站规范的 11px/14px 内边距在窄栏里会把 6 位代码挤成「5137…」，收到 6px/8px（列宽按此计算） */
 .rh-table :deep(.n-data-table-td),
 .rh-table :deep(.n-data-table-th) { padding: 6px 8px !important; }
