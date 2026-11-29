@@ -1,9 +1,10 @@
 <template>
   <!--
-    实时（盘中作战台，design/14）：把依靠盘中实时数据的三块——分时市值、实时大盘、盘中雷达/买点检查——
-    按交易纪律顺序放到一屏：决策线（能不能做）→ 盘面（看环境）→ 持仓（先处理风险）→ 机会（后找机会）→ 分析带（验证板块）。
+    实时（盘中作战台，design/14）：决策线（能不能做）→ 盘面（看环境）→ 持仓（先处理风险）→
+    机会（后找机会）→ 分析带（验证板块）。v3.30.2 起默认整页自然滚动（各区定高上限、留白呼吸），
+    不再把三区+分析带硬塞进一屏；「放大」收起三区、分析带占满视口高。
   -->
-  <div class="rt-page" :class="{ 'rt-stack': !split, 'rt-zoom': zoomed }">
+  <div class="rt-page">
     <RtDecisionStrip :d="marketD" :cand="cand" :can-radar="canRadar" :loading="marketLoading" :failed="marketFailed"
                      @focus="focusZone" @refresh="refreshAll" />
 
@@ -13,14 +14,14 @@
       <RtHoldingsZone v-if="canRadar" :rows="radarRows" :asof="radarAt" :data-date="radarDataDate"
                       :pool-empty="radarPoolEmpty"
                       :today="todayStr" :poll-sec="radarPollSec" :alerts="itAlerts" :alerts-on="canAlerts"
-                      :loading="radarLoading" :error="radarError" :stacked="!split" @show-detail="showDetail" />
+                      :loading="radarLoading" :error="radarError" @show-detail="showDetail" />
       <RtOpportunityZone v-if="canRadar" :cand="cand" :loading="candLoading" :error="candError"
                          :gate="marketD?.gate"
                          @check="openCheck" @go-watch="nav.switchTab('p')" @go-portfolio="nav.switchTab('p')" />
     </div>
 
     <RtAnalysisBand v-if="bandTabs.length" v-model:tab="bandTab" :tabs="bandTabs" :d="marketD" :zt-hist="ztHist"
-                   :big-idx="bigIdx" :map-date="mapDate" :zoomed="zoomed" :stacked="!split"
+                   :big-idx="bigIdx" :map-date="mapDate" :zoomed="zoomed"
                    @update:big-idx="bigIdx = $event" @update:zoom="zoomed = $event"
                    @show-detail="showDetail" @pick="onPick" />
 
@@ -62,7 +63,7 @@ const canRadar = computed(() => auth.can('research.radar.view'))
 const canAlerts = computed(() => auth.can('risk.alerts.view'))
 const hasWork = computed(() => canMarket.value || canRadar.value)
 
-const { split, multiCol } = useRealtimeLayout()
+const { multiCol } = useRealtimeLayout()
 const { d: marketD, ztHist, loading: marketLoading, failed: marketFailed, refresh: refreshMarket } = useMarketRealtime(canMarket)
 
 // 交易时段：盘面接口给了就用它的（含节假日），否则按客户端时钟粗判——只用来决定轮询快慢
@@ -287,22 +288,13 @@ onUnmounted(() => {
 .rt-page .rz-chip.rz-hot.rz-buy { color: var(--c-accent); border-color: var(--c-accent); }
 .rt-page .rz-chip.rz-hot.rz-buy b { color: var(--c-accent); }
 .rt-page .rz-chip.rz-err { color: var(--c-error); border-color: var(--c-error); }
-.rt-page .rt-zb { flex: 1; min-height: 0; overflow-y: auto; }
-
-/* 堆叠布局（一屏放不下 / 窄屏）：整页滚动，分区给定高度、内部不再各自滚 */
-.rt-page.rt-stack .rt-zone { min-height: 460px; }
-.rt-page.rt-stack .rt-zb { overflow: visible; }
-.rt-page.rt-stack .rb-body { flex: none; height: 500px; }
+.rt-page .rt-zb { flex: 1 1 auto; min-height: 0; overflow: visible; }
+/* 分区定高下限：整页滚动布局里各区至少这么高，矮内容区不至于瘪掉 */
+.rt-page .rt-zone { min-height: 460px; }
 </style>
 
 <style scoped>
-.rt-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
-.rt-work { flex: 11 1 0; min-height: 0; display: grid; gap: 10px; align-items: stretch; }
-.rt-band { flex: 9 1 0; }
-/* 分析带放大：三区让位（v-if 卸载，图表随挂载重建，不留 0 尺寸实例） */
-.rt-zoom .rt-band { flex: 1; }
-
-.rt-stack { flex: none; min-height: auto; }
-.rt-stack .rt-work { flex: none; }
-.rt-stack .rt-band { flex: none; }
+/* v3.30.2：整页自然滚动（.main-content 是滚动容器），不再压缩进一屏 */
+.rt-page { flex: none; display: flex; flex-direction: column; gap: 12px; padding-bottom: 8px; }
+.rt-work { display: grid; gap: 12px; align-items: stretch; }
 </style>
