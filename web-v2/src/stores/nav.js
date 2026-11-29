@@ -25,8 +25,8 @@ export const useNavStore = defineStore('nav', () => {
   const rtIdx = ref('')                  // 实时页指数分时大图选中的指数（/rt?tab=idx&idx=000300）
   const rtFocus = ref('')                // 一次性聚焦提示：mk% 通知点击带 'market'（滚到今日异动）
 
-  // 实时页分析带的合法 tab（design/14）；URL 带非法值回落到资金地图
-  const RT_TABS = ['map', 'idx', 'boards', 'zt', 'turn']
+  // 实时页分析带的合法 tab（design/14；cycle/auction=rtmod 扩展模块，独立授权）；URL 带非法值回落到资金地图
+  const RT_TABS = ['map', 'idx', 'boards', 'zt', 'cycle', 'auction', 'turn']
 
   /**
    * 进实时页：功能从旧入口迁来后，旧链接/通知点击都走这里，不失效。

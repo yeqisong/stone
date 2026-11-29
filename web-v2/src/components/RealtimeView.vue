@@ -22,6 +22,7 @@
 
     <RtAnalysisBand v-if="bandTabs.length" v-model:tab="bandTab" :tabs="bandTabs" :d="marketD" :zt-hist="ztHist"
                    :big-idx="bigIdx" :map-date="mapDate" :zoomed="zoomed"
+                   :cycle="cycleD" :cycle-failed="cycleFailed" :auction="auctionD" :auction-failed="auctionFailed"
                    @update:big-idx="bigIdx = $event" @update:zoom="zoomed = $event"
                    @show-detail="showDetail" @pick="onPick" />
 
@@ -48,7 +49,7 @@ import { useNavStore } from '../stores/nav'
 import { rememberDetailNavList } from '../utils/detailNav'
 import { addWsListener } from '../utils/ws'
 import { bjToday, buyPresetOf, latestWeekday, localSession, pollDelay } from '../utils/realtime'
-import { useMarketRealtime, useRealtimeLayout } from '../utils/realtimePage'
+import { useMarketRealtime, useRealtimeLayout, useRtModule } from '../utils/realtimePage'
 
 const emit = defineEmits(['show-detail'])
 const nav = useNavStore()
@@ -61,20 +62,29 @@ const canTreemap = computed(() => auth.can('research.treemap.view'))
 const canRadar = computed(() => auth.can('research.radar.view'))
 // 今日盘中提醒块复用既有 risk.alerts.view（/api/risk/alerts?intraday=true），无新端点
 const canAlerts = computed(() => auth.can('risk.alerts.view'))
+// 实时分析扩展模块（research.rtmod.*，各自独立授权，design/14 §12）
+const canCycle = computed(() => auth.can('research.rtmod.cycle'))
+const canAuction = computed(() => auth.can('research.rtmod.auction'))
 const hasWork = computed(() => canMarket.value || canRadar.value)
 
 const { multiCol } = useRealtimeLayout()
 const { d: marketD, ztHist, loading: marketLoading, failed: marketFailed, refresh: refreshMarket } = useMarketRealtime(canMarket)
+// 扩展模块拉取：60s 平轮询，分钟级口径够用
+const { d: cycleD, failed: cycleFailed, refresh: refreshCycle } = useRtModule('/api/market/rtmod/cycle', canCycle)
+const { d: auctionD, failed: auctionFailed, refresh: refreshAuction } = useRtModule('/api/market/rtmod/auction', canAuction)
 
 // 交易时段：盘面接口给了就用它的（含节假日），否则按客户端时钟粗判——只用来决定轮询快慢
 const session = computed(() => marketD.value?.session || localSession())
 const todayStr = computed(() => bjToday())
 
 // ── 分析带：tab 按权限过滤；URL 里的 tab 无权时回落到第一个可见 tab ──
+// 基础 tab 受既有节点二次控制；rtmod 扩展模块各有独立权限码（canCycle/canAuction 见上）
 const BAND_TABS = [
   { k: 'map', can: canTreemap },
   { k: 'idx', can: canMarket }, { k: 'boards', can: canMarket },
-  { k: 'zt', can: canMarket }, { k: 'turn', can: canMarket },
+  { k: 'zt', can: canMarket },
+  { k: 'cycle', can: canCycle }, { k: 'auction', can: canAuction },
+  { k: 'turn', can: canMarket },
 ]
 const bandTabs = computed(() => BAND_TABS.filter(t => t.can.value).map(t => t.k))
 const bandTab = computed({
@@ -183,6 +193,8 @@ function refreshAll() {
   loadRadar()
   loadCandidates()
   loadAlerts()
+  refreshCycle()
+  refreshAuction()
 }
 
 // ── 联动 ──

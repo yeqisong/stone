@@ -100,6 +100,10 @@ ROUTE_RULES: list[RouteRule] = [
     _r("GET", r"/api/treemap_latest_date", "research.treemap.view"),
     _r("GET", r"/api/market_sentiment", "research.treemap.view"),
     _r("GET", r"/api/sector_flow_history", "research.treemap.view"),
+    # 实时分析扩展模块（design/14 §12）：独立权限码可分开授权——
+    # 必须排在 /api/market/.* 前缀兜底之前（解析按顺序首个命中，否则被 research.market.view 截胡）
+    _r("GET", r"/api/market/rtmod/cycle", "research.rtmod.cycle"),
+    _r("GET", r"/api/market/rtmod/auction", "research.rtmod.auction"),
     _r("GET", r"/api/market/.*", "research.market.view"),
     _r("GET", r"/api/stocks(?:/.*)?", "research.stock.view"),
     _r("GET", r"/api/stock/radar", "research.radar.view"),
