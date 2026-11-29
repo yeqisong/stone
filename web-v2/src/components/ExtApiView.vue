@@ -8,11 +8,12 @@
                     :options="vendorOptions" clearable />
           <n-select v-model:value="catCategory" size="small" placeholder="全部类型" style="width:150px"
                     :options="categoryOptions" clearable />
-          <span style="font-size:12px;color:var(--c-text-2)">{{ filteredCatalog.length }} 个接口 · 统计为近 7 天调用</span>
+          <span style="font-size:12px;color:var(--c-text-2)">{{ filteredCatalog.length }} 个接口 · 统计为近 7 天调用 · 点击行查看该接口调用日志</span>
           <n-button size="tiny" quaternary @click="loadCatalog" :loading="catLoading">刷新</n-button>
         </div>
         <n-data-table :columns="catColumns" :data="filteredCatalog" :loading="catLoading" size="small"
                       :bordered="false" :row-key="r => r.vendor + '.' + r.api"
+                      :row-props="catRowProps"
                       :max-height="tableMax" scroll-x="980" />
       </n-tab-pane>
 
@@ -84,6 +85,24 @@ const catColumns = [
   { title: '最近调用', key: 'last_call_at', width: 150, render: r => r.last_call_at || '—' },
 ]
 
+// 目录行点击 → 跳日志页并带上该接口筛选（catRowProps 渲染期才执行，jumpToLogs 函数声明已提升）
+const catRowProps = (r) => ({
+  style: 'cursor:pointer',
+  title: '点击查看该接口的调用日志',
+  onClick: () => jumpToLogs(r),
+})
+
+function jumpToLogs(r) {
+  tab.value = 'logs'
+  logVendor.value = r.vendor
+  logApi.value = r.api
+  logOk.value = null
+  logQ.value = ''
+  logPage.value = 1
+  logLoaded.value = true
+  loadLogs()
+}
+
 async function loadCatalog() {
   catLoading.value = true
   try {
@@ -127,7 +146,8 @@ const logColumns = [
   { title: '耗时', key: 'duration_ms', width: 80, align: 'right', render: r => r.duration_ms == null ? '—' : `${r.duration_ms}ms` },
   { title: '调用方', key: 'source', width: 190, ellipsis: { tooltip: true }, render: r => r.source || '—' },
   { title: '错误', key: 'error', minWidth: 160, ellipsis: { tooltip: true }, render: r => r.error || '—' },
-  { title: '', key: 'op', width: 60, render: r => h(NButton, { size: 'tiny', onClick: () => showRow(r) }, () => '详情') },
+  { title: '操作', key: 'op', width: 84, align: 'center',
+    render: r => h(NButton, { size: 'tiny', onClick: () => showRow(r) }, () => '详情') },
 ]
 
 async function loadLogs() {
