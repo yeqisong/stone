@@ -117,6 +117,33 @@ def _day_stats(db, code: str, day: date, bars: list[dict]) -> tuple[Optional[flo
     return close, vwap
 
 
+def _daily_bulk(db, keys: set) -> dict:
+    """按 (code, day) 集合一次拉日收盘 + 全日 VWAP。
+
+    旧实现每笔卖出/每条提醒单独查一次 daily_quote（180 天 133 笔卖出 =
+    186 次往返）；这里合并为 1 次集合查询，逐笔回退逻辑不变。
+    """
+    if not keys:
+        return {}
+    codes = sorted({c for c, _ in keys})
+    days = sorted({d for _, d in keys})
+    try:
+        rows = db.execute(text("""
+            SELECT stock_code, trade_date, close, amount, volume
+            FROM daily_quote
+            WHERE stock_code = ANY(CAST(:codes AS varchar[]))
+              AND trade_date = ANY(CAST(:days AS date[]))
+              AND close > 0
+        """), {"codes": codes, "days": days}).fetchall()
+    except Exception:
+        return {}
+    out = {}
+    for code, day, close, amount, volume in rows:
+        vol = _f(volume)
+        out[(code, day)] = (_f(close) or None, _f(amount) / vol if vol > 0 else None)
+    return out
+
+
 def _pick(bars: list[dict], target: datetime) -> Optional[float]:
     for b in bars:
         if b["t"] >= target:
@@ -146,8 +173,11 @@ def _avg(vals) -> Optional[float]:
     return round(fmean(vals), 6) if vals else None
 
 
-def sell_quality(db, user_id: int, start: date, limit: int = 100) -> dict:
-    rows = _load_sells(db, user_id, start)
+def sell_quality(db, user_id: int, start: date, limit: int = 100,
+                 sells: Optional[list[dict]] = None, daily: Optional[dict] = None) -> dict:
+    rows = sells if sells is not None else _load_sells(db, user_id, start)
+    if daily is None:
+        daily = _daily_bulk(db, {(r["stock_code"], r["trade_date"]) for r in rows})
     cache: dict[tuple[str, date], list[dict]] = {}
     out = []
     for r in rows:
@@ -157,7 +187,8 @@ def sell_quality(db, user_id: int, start: date, limit: int = 100) -> dict:
         if key not in cache:
             cache[key] = _bars(db, code, day)
         bars = cache[key]
-        close, day_vwap = _day_stats(db, code, day, bars)
+        # bulk 日线优先；当日缺日线（刚收盘/停牌）退回最后一根 bar
+        close, day_vwap = daily.get(key) or _day_stats(db, code, day, bars)
         dt = _parse_dt(day, r.get("trade_time"))
         sell = _f(r.get("price"))
         vwap, p30, p60 = day_vwap, None, None
@@ -177,6 +208,7 @@ def sell_quality(db, user_id: int, start: date, limit: int = 100) -> dict:
             "trade_time": str(r.get("trade_time") or ""),
             "stock_code": code, "stock_name": r.get("stock_name") or code,
             "quantity": round(_f(r.get("quantity")), 2),
+            "amount": round(_f(r.get("amount")), 2),
             "price": round(sell, 4),
             "vwap": round(vwap, 4) if vwap else None,
             "p30": round(p30, 4) if p30 else None,
@@ -204,7 +236,8 @@ def sell_quality(db, user_id: int, start: date, limit: int = 100) -> dict:
     return {"rows": out[:limit], "summary": summary}
 
 
-def alert_execution(db, user_id: int, start: date, limit: int = 100) -> dict:
+def alert_execution(db, user_id: int, start: date, limit: int = 100,
+                    sells: Optional[list[dict]] = None, daily: Optional[dict] = None) -> dict:
     try:
         alerts = db.execute(text("""
             SELECT id, trade_date, created_at, stock_code, kind, title, body, trigger_price
@@ -215,7 +248,9 @@ def alert_execution(db, user_id: int, start: date, limit: int = 100) -> dict:
         """), {"uid": user_id, "s": start}).mappings().fetchall()
     except Exception:
         alerts = []
-    sells = _load_sells(db, user_id, start)
+    sells = sells if sells is not None else _load_sells(db, user_id, start)
+    if daily is None:
+        daily = _daily_bulk(db, {(s["stock_code"], s["trade_date"]) for s in sells})
     by_code: dict[tuple[str, date], list[dict]] = {}
     for s in sells:
         s["_dt"] = _parse_dt(s["trade_date"], s.get("trade_time"))
@@ -253,7 +288,7 @@ def alert_execution(db, user_id: int, start: date, limit: int = 100) -> dict:
         key = (code, day)
         if key not in cache:
             cache[key] = _bars(db, code, day)
-        close, _ = _day_stats(db, code, day, cache[key])
+        close, _ = daily.get((code, day)) or _day_stats(db, code, day, cache[key])
         row = {
             "alert_id": a["id"], "trade_date": day.isoformat(),
             "alert_time": alert_dt.strftime("%H:%M:%S") if alert_dt else "",
@@ -305,8 +340,10 @@ def emotion_summary(db, user_id: int, start: date) -> list[dict]:
 def report(db, user_id: int, days: int = 30) -> dict:
     days = max(1, min(int(days or 30), 180))
     start = date.today() - timedelta(days=days)
-    sells = sell_quality(db, user_id, start)
-    alerts = alert_execution(db, user_id, start)
+    sells_rows = _load_sells(db, user_id, start)
+    daily = _daily_bulk(db, {(r["stock_code"], r["trade_date"]) for r in sells_rows})
+    sells = sell_quality(db, user_id, start, sells=sells_rows, daily=daily)
+    alerts = alert_execution(db, user_id, start, sells=sells_rows, daily=daily)
     return {
         "ok": True, "days": days, "start": start.isoformat(),
         "sells": sells["rows"], "sell_summary": sells["summary"],

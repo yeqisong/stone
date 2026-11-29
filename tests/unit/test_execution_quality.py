@@ -68,12 +68,13 @@ class _R:
 
 
 class _DB:
-    """按 SQL 关键字路由的 FakeDB，覆盖 alert_execution 的查询路径。"""
+    """按 SQL 关键字路由的 FakeDB，覆盖 alert_execution / sell_quality 的查询路径。"""
 
     def __init__(self, alerts, sells, day_close=10.0):
         self.alerts = alerts
         self.sells = sells
         self.day_close = day_close
+        self.queries = {"daily_one": 0, "daily_bulk": 0}
 
     def execute(self, sql, params=None):
         s = str(sql)
@@ -86,6 +87,10 @@ class _DB:
         if "FROM stock_minute_bar" in s or "FROM stock_treemap_intraday" in s:
             return _R(rows=[])
         if "FROM daily_quote" in s:
+            if "trade_date = ANY" in s:   # _daily_bulk 集合查询
+                self.queries["daily_bulk"] += 1
+                return _R(rows=[("600000", DAY, self.day_close, None, None)])
+            self.queries["daily_one"] += 1
             return _R(rows=[(self.day_close, None, None)], one=True)
         raise AssertionError(f"_DB 未覆盖的 SQL: {s[:160]}")
 
@@ -136,3 +141,21 @@ class TestAlertExecutionConsume:
         r = eq.alert_execution(db, user_id=7, start=DAY - timedelta(days=1))
         assert r["rows"][0]["executed"] is False
         assert r["summary"]["executed"] == 0
+
+    def test_daily_bulk_single_query_for_many_rows(self):
+        """3 笔卖出只查一次 daily_quote 集合（旧实现逐笔查 3 次）。"""
+        sells = [self._sell(10, 0), self._sell(11, 0), self._sell(14, 0)]
+        db = _DB(alerts=[], sells=sells)
+        eq.sell_quality(db, user_id=7, start=DAY - timedelta(days=1))
+        assert db.queries["daily_bulk"] == 1
+        assert db.queries["daily_one"] == 0
+
+    def test_report_shares_one_bulk_load(self):
+        """report 的卖出与提醒共享同一份 rows + bulk 日线，不重复加载。"""
+        sells = [self._sell(10, 0), self._sell(14, 30)]
+        alerts = [self._alert(1, 14, 0)]
+        db = _DB(alerts=alerts, sells=sells)
+        r = eq.report(db, user_id=7, days=30)
+        assert db.queries["daily_bulk"] == 1
+        assert db.queries["daily_one"] == 0
+        assert r["ok"] is True
