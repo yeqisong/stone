@@ -292,6 +292,54 @@ async def test_archive_zt_daily_final_then_fallback(client):
 
 
 @pytest.mark.asyncio
+async def test_archive_zt_daily_catchup_on_non_trade_day(client):
+    """补档（v3.31.0）：非交易日/重启错过 15:05 时，最近交易日的梯队档也能补上。
+
+    旧行为保持：target=None 的调用在非交易日/15:05 前仍返回 False；
+    _archive_catchup 用「最近交易日」做 target，幂等（已有行跳过）。
+    rtmod 周期/竞价模块依赖该表，生产库曾因此整表为空。
+    """
+    from datetime import date, datetime
+    from unittest import mock
+    from app.db.connection import get_sync_db
+    from sqlalchemy import text
+    from app import market_realtime as mrt
+
+    db = get_sync_db()
+    sat = datetime(2026, 11, 28, 10, 0)          # 周六：非交易日
+    friday = date(2026, 11, 27)
+    final = {"date": "20261127",
+             "pool": [{"code": "300001", "name": "A", "lbc": 3, "fund": 1e8}],
+             "broken_pool": []}
+
+    def cleanup():
+        db.execute(text("DELETE FROM zt_pool_daily WHERE trade_date=:d"), {"d": friday})
+        db.commit()
+
+    def counts():
+        return db.execute(text(
+            "SELECT limit_up, max_lbc FROM zt_pool_daily WHERE trade_date=:d"
+        ), {"d": friday}).fetchone()
+
+    try:
+        cleanup()
+        with mock.patch.object(mrt, '_is_trade_day', lambda db_, x: False):
+            # 旧行为保持：不带 target 的调用在非交易日直接放弃
+            assert mrt.archive_zt_daily(db, now=sat) is False
+            mrt._cache_put("breadth", {"limit_down": None})
+            with mock.patch.object(mrt, '_last_trade_day_before', lambda db_, x: friday), \
+                 mock.patch.object(mrt.em_quote, 'fetch_zt_pools', return_value=final) as fetch:
+                assert mrt._archive_catchup(db, sat) is True
+                fetch.assert_called_once_with("20261127")
+            row = counts()
+            assert (row[0], row[1]) == (1, 3)
+            assert mrt._archive_catchup(db, sat) is False        # 幂等：已有行跳过
+    finally:
+        cleanup()
+        db.close()
+
+
+@pytest.mark.asyncio
 async def test_market_realtime_gate_and_alerts(client):
     """批次三：realtime 响应含 gate（三源组合）与 alerts_today（时段无关的 shape 断言）。"""
     response = await client.get("/api/market/realtime", headers=AUTH)

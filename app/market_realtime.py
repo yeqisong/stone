@@ -364,19 +364,44 @@ def senti_track_from_slots(db, trade_date) -> list[dict]:
 
 # ── 日终落库（幂等）────────────────────────────────────────────────────────
 
-def archive_zt_daily(db, now: Optional[datetime] = None) -> bool:
-    """交易日 15:05 后把当日涨停梯队写 zt_pool_daily（已有当日行则跳过）。
+def _last_trade_day_before(db, day) -> Optional[_date]:
+    """day 之前最近一个交易日（日终归档补档目标）。日历缺失时按工作日回看兜底。"""
+    row = db.execute(text(
+        "SELECT MAX(cal_date) FROM trade_calendar WHERE exchange='SSE' "
+        "AND is_trade_day=true AND cal_date < :d"
+    ), {"d": day}).scalar()
+    if row:
+        return row if isinstance(row, _date) else _date.fromisoformat(str(row)[:10])
+    d = day - timedelta(days=1)
+    for _ in range(10):
+        if d.weekday() < 5:
+            return d
+        d -= timedelta(days=1)
+    return None
 
-    归档的是**收盘终值**：15:06 起的周期不再刷新，缓存里是约 15:04 的盘中快照，
-    和收盘终值（尾盘封板/炸板）会有出入，所以这里重拉一次（一天就 2 个请求）。
-    重拉失败才退回缓存；缓存也不是当天的就放弃，下个周期再试。
+
+def archive_zt_daily(db, now: Optional[datetime] = None,
+                     target: Optional[_date] = None) -> bool:
+    """把某交易日的涨停梯队写 zt_pool_daily（已有该日行则跳过，幂等）。
+
+    - target=None：旧行为——交易日 15:05 后归档「今天」；
+    - target=某交易日：**补档**——非交易日/收盘后重启错过 15:05 的场景
+      （v3.31.0：rtmod 周期/竞价模块依赖该表，而 _cycle 原先在非交易日直接
+      return，周末重启永远补不上最近交易日的档，实测生产库该表为空）。
+      东财 push2ex 历史接口可用，重拉只花 2 个请求。
+
+    归档的是**收盘终值**：重拉一次而不是用盘中缓存（尾盘封板/炸板与 15:04
+    快照有出入）。重拉失败才退回缓存；缓存也不是该日的就放弃，下个周期再试。
     """
     now = now or _now()
-    day = now.date()
-    if now.time() < _time(15, 5):
-        return False
-    if not _is_trade_day(db, day):
-        return False
+    if target is None:
+        day = now.date()
+        if now.time() < _time(15, 5):
+            return False
+        if not _is_trade_day(db, day):
+            return False
+    else:
+        day = target
     ymd = day.strftime("%Y%m%d")
     exists = db.execute(text(
         "SELECT 1 FROM zt_pool_daily WHERE trade_date=:d"
@@ -768,8 +793,25 @@ def alerts_today(db, day=None, limit: int = 20) -> list[dict]:
              "body": r[4], "time": str(r[5])[-8:-3] if r[5] else None} for r in rows]
 
 
+def _archive_catchup(db, now: datetime) -> bool:
+    """补最近交易日的日终归档（幂等：已有行直接跳过，每周期只多一条 MAX 查询）。"""
+    try:
+        target = _last_trade_day_before(db, now.date())
+        if target is None:
+            return False
+        return archive_zt_daily(db, now, target=target)
+    except Exception as e:
+        logger.warning(f"[market-rt] 日终归档补档失败: {str(e)[:140]}")
+        return False
+
+
 def _cycle(now: Optional[datetime] = None) -> None:
-    """后台线程单周期：交易窗口内刷新缓存 + 异动评估 + 幂等日终落库。"""
+    """后台线程单周期：交易窗口内刷新缓存 + 异动评估 + 幂等日终落库。
+
+    补档（v3.31.0）：非交易日 / 交易日 15:05 前也要保证最近交易日的梯队档不缺——
+    rtmod 周期/竞价模块与涨停生态分析都依赖 zt_pool_daily；重启错过日终窗口
+    （或周末重启）原先永远补不上。幂等，空转成本一条 MAX 查询。
+    """
     now = now or _now()
     db = get_sync_db()
     try:
@@ -779,6 +821,7 @@ def _cycle(now: Optional[datetime] = None) -> None:
         if not cfg.get("enabled", True):
             return
         if not _is_trade_day(db, now.date()):
+            _archive_catchup(db, now)
             return
         if _in_collect_window(now):
             refresh_all()
@@ -787,6 +830,8 @@ def _cycle(now: Optional[datetime] = None) -> None:
             except Exception as e:
                 logger.warning(f"[market-rt] 异动评估失败: {str(e)[:160]}")
         archive_zt_daily(db, now)
+        if now.time() < _time(15, 5):
+            _archive_catchup(db, now)   # 交易日白天重启：补上一个交易日的档
     finally:
         db.close()
 

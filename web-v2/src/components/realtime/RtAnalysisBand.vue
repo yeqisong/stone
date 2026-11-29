@@ -119,6 +119,43 @@
           <div class="rb-note">0=极度恐慌，100=极度亢奋；虚线为 45 分界与实时四成分参考</div>
         </div>
       </div>
+
+      <!-- rtmod 扩展模块（design/14 §12）：各自独立授权，缺权限码时整个 tab 不渲染 -->
+      <div v-else-if="tab === 'cycle'" class="rb-pane rb-mod">
+        <RtCyclePanel :d="cycle" :failed="cycleFailed" />
+      </div>
+
+      <div v-else-if="tab === 'auction'" class="rb-pane rb-mod">
+        <RtAuctionPanel :d="auction" :failed="auctionFailed" @show-detail="(...a) => emit('show-detail', ...a)" />
+      </div>
+
+      <!-- 量能对比 + 情绪轨迹 -->
+      <div v-else-if="tab === 'turn'" class="rb-cols">
+        <div class="rb-pane">
+          <div class="rb-pane-h">
+            <span>量能对比</span>
+            <template v-if="d.turnover">
+              <span class="rb-stat">今日 <b>{{ yi(d.turnover.today_cum) }}</b></span>
+              <span class="rb-stat">昨日同期 <b>{{ yi(d.turnover.yday_same) }}</b></span>
+              <span class="rb-stat">近4日均 <b>{{ yi(d.turnover.avg_prev_same) }}</b></span>
+              <span class="rb-stat">全天预估 <b class="hl">{{ yi(d.turnover.est_full) }}</b><i v-if="d.turnover.est_basis === 'linear'">（线性）</i></span>
+            </template>
+          </div>
+          <RtChart :option="turnoverOpt" fill />
+          <div class="rb-note">量能 = 上证综指 + 深证综指 逐分钟累计（亿元）；预估优先「近4日同期占比」口径</div>
+        </div>
+        <div class="rb-pane">
+          <div class="rb-pane-h">
+            <span>{{ trackTitle(d) }}</span>
+            <span class="rb-hint">三成分口径（宽度/中位/涨跌停）· 与日频恐慌指数序列可比 · 采集缺口处断线</span>
+            <span class="rb-spacer" />
+            <span v-if="d.senti && d.senti.score != null" class="rb-stat">实时四成分分 <b>{{ d.senti.score }}</b> {{ d.senti.label }}</span>
+          </div>
+          <RtChart :option="trackOpt" fill />
+          <div v-if="!trackOpt" class="rb-empty">该日暂无 10 分钟快照</div>
+          <div class="rb-note">0=极度恐慌，100=极度亢奋；虚线为 45 分界与实时四成分参考</div>
+        </div>
+      </div>
     </div>
   </section>
 </template>
@@ -127,6 +164,8 @@
 import { computed, ref } from 'vue'
 import AppIcon from '../AppIcon.vue'
 import RtChart from './RtChart.vue'
+import RtCyclePanel from './RtCyclePanel.vue'
+import RtAuctionPanel from './RtAuctionPanel.vue'
 import TreemapView from '../TreemapView.vue'
 import { useChartOption } from '../../utils/realtimePage'
 import { bigTrendOption, boardsOption, fflowOption, ladderOption, trackOption, turnoverOption, ztHistOption } from '../../utils/realtimeCharts'
@@ -140,6 +179,10 @@ const props = defineProps({
   bigIdx: { type: String, default: '' },
   mapDate: { type: String, default: '' },        // 资金地图日期；空 = 盘面数据未到，先不挂树图
   zoomed: { type: Boolean, default: false },     // 放大：收起三区，分析带占满视口高
+  cycle: { type: Object, default: null },        // GET /api/market/rtmod/cycle（research.rtmod.cycle）
+  cycleFailed: { type: Boolean, default: false },
+  auction: { type: Object, default: null },      // GET /api/market/rtmod/auction（research.rtmod.auction）
+  auctionFailed: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:tab', 'update:bigIdx', 'update:zoom', 'show-detail', 'pick'])
 
@@ -148,6 +191,8 @@ const ALL_TABS = {
   idx:    { label: '指数分时', hint: '价格 + 昨收（虚线）· 腾讯分时' },
   boards: { label: '板块与资金', hint: '板块强弱与主力方向 · 买点「板块闸门」的确认依据' },
   zt:     { label: '涨停梯队', hint: '连板天梯 / 高度历史 / 涨停池 · 东财 push2ex 口径' },
+  cycle:  { label: '情绪周期', hint: '连板高度/晋级率/昨涨停溢价 → 周期档位（启发式）· research.rtmod.cycle' },
+  auction:{ label: '竞价观察', hint: '昨日涨停股竞价溢价/当前溢价 · 弱转强标记 · research.rtmod.auction' },
   turn:   { label: '量能与情绪', hint: '两市成交额今日 vs 昨日 vs 近4日均 · 当日情绪轨迹' },
 }
 const tabs = computed(() => (props.tabs.length ? props.tabs : Object.keys(ALL_TABS))
@@ -208,6 +253,8 @@ function onPick(p) {
 /* 资金地图 tab 外层留白：树图画布贴着分区边框很难看；其它 tab 的 pane 自带 padding */
 .rb-map-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px 12px; }
 .rb-pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px 12px 8px; }
+/* rtmod 扩展模块面板：自带内边距与滚动，外壳不额外挤 padding */
+.rb-mod { padding: 0; overflow: hidden; }
 .rb-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 4px; }
 .rb-pane-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0; min-height: 28px; font-size: var(--text-body); font-weight: 600; color: var(--c-text); }
 .rb-sub { font-size: var(--text-meta); font-weight: 400; color: var(--c-text-dim); }

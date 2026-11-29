@@ -72,6 +72,42 @@ export function useMarketRealtime(enabled) {
 }
 
 /**
+ * 实时分析扩展模块拉取（design/14 §12，research.rtmod.* 面板）：60s 平轮询
+ * （模块数据是分钟级口径，不需要更快），seq 守卫 + 失败保留旧帧并标出。
+ * path 形如 '/api/market/rtmod/cycle'；enabled=false（无对应权限码）时不发请求。
+ */
+export function useRtModule(path, enabled) {
+  const d = ref(null)
+  const loading = ref(false)
+  const failed = ref(false)
+  let timer = null
+  let seq = 0
+  const active = () => (typeof enabled === 'function' ? enabled() : enabled.value)
+
+  async function load() {
+    clearTimeout(timer)
+    if (!active()) return
+    const my = ++seq
+    loading.value = !d.value
+    try {
+      const r = await axios.get(API + path, { timeout: 20000 })
+      if (my !== seq) return
+      d.value = r.data
+      failed.value = false
+    } catch (e) {
+      if (my === seq) failed.value = true
+    } finally {
+      if (my === seq) loading.value = false
+    }
+    timer = setTimeout(load, 60000)
+  }
+
+  onMounted(load)
+  onUnmounted(() => { seq++; clearTimeout(timer) })
+  return { d, loading, failed, refresh: load }
+}
+
+/**
  * 图表 option 构造器：主题切换后强制重算。
  * chartColors 每次取色都读 getComputedStyle，本身不响应式——这里显式碰一下 isDark 建立依赖。
  */
