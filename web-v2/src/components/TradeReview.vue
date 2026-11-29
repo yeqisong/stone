@@ -93,7 +93,8 @@
               <!-- 月度 -->
               <div class="tr-panel">
                 <div class="tr-panel-title">月度表现 <span class="tr-muted">剔除入金后的净值</span></div>
-                <n-data-table :columns="monthCols" :data="review.monthly" size="small" :bordered="false" :max-height="240" />
+                <n-data-table :columns="monthCols" :data="monthlyWithTotal" size="small" :bordered="false" :max-height="240"
+                  :row-props="r => r._total ? { class: 'tr-total-row' } : {}" />
               </div>
             </div>
           </div>
@@ -121,6 +122,7 @@
             <n-select v-model:value="tFilters.side" size="tiny" :options="sideOptions" style="width:100px" />
             <n-button size="tiny" type="primary" @click="()=>{tPage=1;loadTrades()}">查询</n-button>
             <n-button size="tiny" quaternary @click="resetTradeFilters">重置</n-button>
+            <n-button size="tiny" quaternary :loading="exporting" @click="exportTradesCsv"><AppIcon name="download" :size="12" /> 导出CSV</n-button>
             <span class="tr-muted" style="margin-left:auto">
               买入 {{ tradeSummary.count ? money(tradeSummary.buy_amount) : '—' }} / 卖出 {{ tradeSummary.count ? money(tradeSummary.sell_amount) : '—' }} / 费用 {{ money(tradeSummary.fee_total) }}
             </span>
@@ -149,16 +151,16 @@
                 <i>{{ x.sub }}</i>
               </div>
             </div>
-            <div v-if="execution.emotions?.length" class="tr-emotions">
+            <div v-if="emotionsLabeled?.length" class="tr-emotions">
               <span class="tr-muted" style="margin-left:0">手工情绪：</span>
-              <span v-for="e in execution.emotions" :key="e.emotion + e.side"
+              <span v-for="e in emotionsLabeled" :key="e.emotion + e.side"
                 class="tr-emotion-chip" :class="['报复','追涨','恐惧'].includes(e.emotion) ? 'em-bad' : ''">
                 {{ e.emotion }} {{ e.count }} 笔（{{ e.side === 'buy' ? '买' : '卖' }}）
               </span>
             </div>
             <div class="tr-panel-title">卖出执行 <span class="tr-muted">正值=卖在之后更高位；负值=卖飞</span></div>
             <n-data-table :columns="execSellCols" :data="execution.sells" size="small"
-              :bordered="false" :max-height="320" scroll-x="980" />
+              :bordered="false" :max-height="320" scroll-x="1140" />
             <div class="tr-panel-title" style="margin-top:12px">提醒执行 <span class="tr-muted">系统提醒后是否卖出；滑点=卖价/提醒价-1</span></div>
             <n-data-table :columns="execAlertCols" :data="execution.alerts" size="small"
               :bordered="false" :max-height="320" scroll-x="980" />
@@ -174,6 +176,7 @@
                 <div class="tr-panel-title">
                   今日闸门
                   <span class="tr-muted">{{ gate?.date || '' }}</span>
+                  <span v-if="gate && gate.is_trade_day === false" class="tr-holiday-chip">非交易日</span>
                 </div>
                 <div v-if="!gate" class="tr-muted">加载中…</div>
                 <template v-else>
@@ -280,6 +283,9 @@ const execDays = computed(() => period.value === 'all' ? 180 :
 // 旧写法「正 info / 负 error」正负同色、视觉无对比；与页面其余部分的
 // tone() 一致，改用 --c-up（红=涨/卖出占优）/ --c-down（绿=跌/卖飞）方向色。
 const execTone = v => v == null ? 'var(--c-text)' : v >= 0 ? 'var(--c-up)' : 'var(--c-down)'
+// 「未标注」不是情绪：过滤掉；全是未标注时整块隐藏
+const emotionsLabeled = computed(() =>
+  (execution.value?.emotions || []).filter(e => e.emotion !== '未标注'))
 const execSummary = computed(() => {
   const s = execution.value?.sell_summary || {}
   const a = execution.value?.alert_summary || {}
@@ -303,7 +309,9 @@ const execSellCols = [
   { title: '日期', key: 'trade_date', width: 96 },
   { title: '时间', key: 'trade_time', width: 70 },
   { title: '股票', width: 132, render: r => `${r.stock_name} ${r.stock_code}` },
+  { title: '数量', key: 'quantity', width: 66, align: 'right', render(r){ return r.quantity ? Number(r.quantity).toLocaleString() : '—' } },
   { title: '卖价', key: 'price', width: 72, align: 'right' },
+  { title: '金额', key: 'amount', width: 92, align: 'right', render(r){ return r.amount ? moneyExact(r.amount) : '—' } },
   { title: 'VWAP', key: 'vwap', width: 72, align: 'right' },
   { title: '30m后', key: 'p30', width: 72, align: 'right' },
   { title: '60m后', key: 'p60', width: 72, align: 'right' },
@@ -342,11 +350,13 @@ const scoreColor = computed(() => {
 })
 
 const _pad = n => String(n).padStart(2, '0')
+// 日期一律北京时间：把「现在」平移成北京墙上时间，再用本地字段读取（约定见 AGENTS 前端规约）
+function beijingNow(){ const off = new Date().getTimezoneOffset(); return new Date(Date.now() + (480 + off) * 60000) }
 function dateStr(d){ return `${d.getFullYear()}-${_pad(d.getMonth()+1)}-${_pad(d.getDate())}` }
 function periodRange(){
   if (period.value === 'all') return { start:null, end:null }
   const n = parseInt(period.value)
-  const end = new Date()
+  const end = beijingNow()
   const start = new Date(end.getTime() - n * 86400000)
   return { start: dateStr(start), end: dateStr(end) }
 }
@@ -394,6 +404,15 @@ const headline = computed(() => {
   ]
 })
 
+// 合计行：收益=期间整体时间加权（月度收益是链乘环节，直接相加无意义）；
+// 盈亏/净入金/笔数为期间求和
+const monthlyWithTotal = computed(() => {
+  const m = review.value?.monthly || []
+  if (!m.length) return []
+  const s = review.value?.summary || {}
+  return [...m, { month: '合计', return_pct: s.return_pct ?? null, pnl: s.pnl,
+                  net_deposit: s.net_deposit, trades: s.trades, _total: true }]
+})
 const monthCols = [
   { title:'月份', key:'month', width:86 },
   { title:'收益', key:'return_pct', width:82, align:'right', render(r){ return h('span',{style:{color:tone(r.return_pct),fontWeight:500}}, pct(r.return_pct)) } },
@@ -476,6 +495,13 @@ function cssVar(name, fallback){
   const v = getComputedStyle(el).getPropertyValue(name).trim()
   return v || fallback
 }
+function hexToRgba(hex, a){
+  // '#2f6fb3' → 'rgba(47,111,179,.08)'；主题变量由 cssVar() 已解析为具体色值
+  const m = /^#([0-9a-f]{6})$/i.exec(hex || '')
+  if (!m) return `rgba(47,111,179,${a})`
+  const n = parseInt(m[1], 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
+}
 function renderChart(){
   if (!chartEl.value || !review.value?.equity?.length) return
   if (!chart) chart = echarts.init(chartEl.value)
@@ -489,6 +515,10 @@ function renderChart(){
   const bench = eq.map(p => p.benchmark == null ? null : +(p.benchmark * base).toFixed(2))
   const textDim = cssVar('--c-text-dim', '#888')
   const border = cssVar('--c-border', 'rgba(128,128,128,.2)')
+  // 主题序列色：硬编码 #5b8ff9 等在深色主题下不跟随（v3.28 教训同源）
+  const mainColor = cssVar('--series-4', '#2f6fb3')
+  const rawColor = cssVar('--c-text-faint', '#9aa0a6')
+  const benchColor = cssVar('--series-2', '#b26a00')
   chart.setOption({
     animation: false,
     grid: { left: 56, right: 14, top: 30, bottom: 26 },
@@ -500,7 +530,13 @@ function renderChart(){
       formatter: ps => {
         const d = ps[0]?.axisValue || ''
         const lines = ps.map(p => `${p.marker}${p.seriesName}: ${p.value==null?'—':'¥'+Number(p.value).toLocaleString('zh-CN',{maximumFractionDigits:0})}`)
-        return `<b>${d}</b><br/>${lines.join('<br/>')}`
+        // 附加当日账户结构（响应里有但没画线）：现金 / 持仓只数 / 最大单票
+        const pt = eq[ps[0]?.dataIndex] || {}
+        const extra = []
+        if (pt.cash != null) extra.push(`现金 ¥${Number(pt.cash).toLocaleString('zh-CN',{maximumFractionDigits:0})}`)
+        if (pt.n_positions != null) extra.push(`持仓 ${pt.n_positions} 只`)
+        if (pt.max_weight) extra.push(`最大单票 ${(pt.max_weight*100).toFixed(0)}%`)
+        return `<b>${d}</b><br/>${lines.join('<br/>')}${extra.length?'<br/><span style=\"opacity:.75\">'+extra.join(' · ')+'</span>':''}`
       },
     },
     legend: { top: 0, left: 0, itemWidth: 10, itemHeight: 8, textStyle: { color: textDim, fontSize: 11 } },
@@ -516,15 +552,15 @@ function renderChart(){
     },
     series: [
       { name:'剔除入金净值', type:'line', data: adjusted, showSymbol:false, smooth:false,
-        lineStyle:{ width:2, color:'#5b8ff9' }, itemStyle:{ color:'#5b8ff9' },
-        areaStyle:{ color:'rgba(91,143,249,.08)' },
-        markPoint:{ symbol:'circle', symbolSize:6, itemStyle:{ color:'#5b8ff9' },
-          label:{ fontSize:10, color:'#5b8ff9', formatter: p => (p.value/10000).toFixed(1)+'万' },
+        lineStyle:{ width:2, color: mainColor }, itemStyle:{ color: mainColor },
+        areaStyle:{ color: hexToRgba(mainColor, 0.08) },
+        markPoint:{ symbol:'circle', symbolSize:6, itemStyle:{ color: mainColor },
+          label:{ fontSize:10, color: mainColor, formatter: p => (p.value/10000).toFixed(1)+'万' },
           data:[{type:'max', name:'峰值'},{type:'min', name:'谷值'}] } },
       { name:'账户总值', type:'line', data: raw, showSymbol:false,
-        lineStyle:{ width:1, type:'dashed', color:'#9aa0a6' }, itemStyle:{ color:'#9aa0a6' } },
+        lineStyle:{ width:1, type:'dashed', color: rawColor }, itemStyle:{ color: rawColor } },
       { name:'沪深300', type:'line', data: bench, showSymbol:false,
-        lineStyle:{ width:1, color:'#f2b64c' }, itemStyle:{ color:'#f2b64c' } },
+        lineStyle:{ width:1, color: benchColor }, itemStyle:{ color: benchColor } },
     ],
   }, true)
   chart.resize()
@@ -540,6 +576,7 @@ const tFilters = reactive({ range:null, code:'', side:'' })
 const tPage = ref(1), tPageSize = 100, tTotal = ref(0), tLoading = ref(false)
 const tradeRows = ref([])
 const tradeSummary = reactive({ count:0, buy_amount:0, sell_amount:0, fee_total:0 })
+
 const calcTableH = computed(() => isNarrow.value ? 380 : 430)
 
 function tradeParams(page){
@@ -565,6 +602,38 @@ async function loadTrades(){
   }finally{ tLoading.value = false }
 }
 function resetTradeFilters(){ tFilters.range=null; tFilters.code=''; tFilters.side=''; tPage.value=1; loadTrades() }
+// 按当前筛选分页拉全量导出（前端拼 CSV，BOM 兼容 Excel；无新后端端点）
+const exporting = ref(false)
+async function exportTradesCsv(){
+  exporting.value = true
+  try{
+    const pageSize = 500
+    const first = await axios.get(API + '/api/portfolio/trades', { params: { ...tradeParams(1), page_size: pageSize }, timeout: 60000 })
+    const items = first.data.items || []
+    const total = first.data.total || 0
+    for (let p = 2; p <= Math.ceil(total / pageSize); p++){
+      const r = await axios.get(API + '/api/portfolio/trades', { params: { ...tradeParams(p), page_size: pageSize }, timeout: 60000 })
+      items.push(...(r.data.items || []))
+    }
+    const header = ['日期','时间','代码','名称','方向','数量','价格','金额','费用','股份余额','业务']
+    const cell = v => { const x = String(v ?? ''); return /[",\n]/.test(x) ? '"' + x.replace(/"/g,'""') + '"' : x }
+    const rows = items.map(r => [
+      r.trade_date, r.trade_time || '', r.stock_code, r.stock_name,
+      r.side === 'buy' ? '买入' : r.side === 'sell' ? '卖出' : '其他',
+      r.quantity ?? '', r.price ?? '', r.amount ?? '',
+      ((r.commission||0)+(r.stamp_tax||0)+(r.transfer_fee||0)+(r.extra_fee||0)).toFixed(2),
+      r.balance_qty ?? '', r.business_name || '',
+    ].map(cell).join(','))
+    const csv = '\uFEFF' + header.join(',') + '\n' + rows.join('\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    a.download = `交割单_${tFilters.range?.[0] || '全部'}.csv`
+    a.click()
+    URL.revokeObjectURL(a.href)
+    message.success(`已导出 ${items.length} 条`)
+  }catch(e){ message.error(e.response?.data?.detail || '导出失败') }
+  finally{ exporting.value = false }
+}
 
 const sideTag = s => s === 'buy' ? { t:'买入', c:'var(--c-up)' } : s === 'sell' ? { t:'卖出', c:'var(--c-down)' } : { t:'其他', c:'var(--c-text-dim)' }
 const tradeCols = [
@@ -580,16 +649,17 @@ const tradeCols = [
   { title:'股份余额', key:'balance_qty', width:82, align:'right', render(r){ return r.balance_qty==null?'—':Number(r.balance_qty).toLocaleString() } },
   { title:'业务', key:'business_name', width:112, ellipsis:{tooltip:true} },
 ]
+const numSort = key => (a, b) => (a[key] ?? 0) - (b[key] ?? 0)
 const stockCols = [
-  { title:'代码', key:'stock_code', width:76 },
+  { title:'代码', key:'stock_code', width:76, sorter: (a,b) => (a.stock_code||'').localeCompare(b.stock_code||'') },
   { title:'名称', key:'stock_name', width:96 },
-  { title:'买入', key:'buy_count', width:56, align:'right' },
-  { title:'卖出', key:'sell_count', width:56, align:'right' },
-  { title:'买入额', key:'buy_amount', width:100, align:'right', render(r){ return moneyExact(r.buy_amount) } },
-  { title:'卖出额', key:'sell_amount', width:100, align:'right', render(r){ return moneyExact(r.sell_amount) } },
-  { title:'已实现', key:'realized', width:104, align:'right', render(r){ return h('span',{style:{color:tone(r.realized),fontWeight:600}}, moneyExact(r.realized)) } },
-  { title:'当前持仓', key:'current_qty', width:82, align:'right', render(r){ return r.current_qty ? Number(r.current_qty).toLocaleString() : '—' } },
-  { title:'最后价', key:'last_price', width:80, align:'right', render(r){ return r.last_price ? '¥'+Number(r.last_price).toFixed(2) : '—' } },
+  { title:'买入', key:'buy_count', width:56, align:'right', sorter: numSort('buy_count') },
+  { title:'卖出', key:'sell_count', width:56, align:'right', sorter: numSort('sell_count') },
+  { title:'买入额', key:'buy_amount', width:100, align:'right', sorter: numSort('buy_amount'), render(r){ return moneyExact(r.buy_amount) } },
+  { title:'卖出额', key:'sell_amount', width:100, align:'right', sorter: numSort('sell_amount'), render(r){ return moneyExact(r.sell_amount) } },
+  { title:'已实现', key:'realized', width:104, align:'right', sorter: numSort('realized'), render(r){ return h('span',{style:{color:tone(r.realized),fontWeight:600}}, moneyExact(r.realized)) } },
+  { title:'当前持仓', key:'current_qty', width:82, align:'right', sorter: numSort('current_qty'), render(r){ return r.current_qty ? Number(r.current_qty).toLocaleString() : '—' } },
+  { title:'最后价', key:'last_price', width:80, align:'right', sorter: numSort('last_price'), render(r){ return r.last_price ? '¥'+Number(r.last_price).toFixed(2) : '—' } },
   { title:'操作', width:80, render(r){ return h(NButton,{size:'tiny',quaternary:true,onClick:()=>filterByStock(r)},()=>'看明细') } },
 ]
 function stockRowProps(row){ return { style:'cursor:pointer', onClick:()=>filterByStock(row) } }
@@ -619,7 +689,7 @@ function syncRuleEdits(){
     ruleEdits.consecutive_loss_trigger = c.consecutive_loss_trigger
   }).catch(()=>{})
 }
-function inputStep(k){ return ['max_single_weight','stop_loss_pct','max_daily_loss_pct'].includes(k) ? 1 : 1 }
+function inputStep(){ return 1 }  // 全部按 1 步进：整数项 1 笔/只/天，百分比项 1pp
 function inputPrecision(k){ return ['max_single_weight','stop_loss_pct','max_daily_loss_pct'].includes(k) ? 1 : 0 }
 async function saveRules(){
   savingRules.value = true
@@ -819,6 +889,8 @@ onUnmounted(() => { window.removeEventListener('resize', resizeChart); disposeCh
 
 /* 明细筛选 */
 .tr-filter { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.tr-total-row td { font-weight:600; background: var(--c-card-bg-hover); }
+.tr-holiday-chip { font-size:10px; padding:1px 6px; border-radius:3px; color:#fff; background: var(--c-warning); font-weight:600; }
 
 /* 纪律 */
 .tr-gate-sum { font-size:14px; font-weight:600; margin-bottom:6px; }
