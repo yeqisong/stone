@@ -63,11 +63,12 @@ class _Result:
 class RoutingDB:
     """按 SQL 关键字路由的最小 FakeDB，覆盖 today_gate 的全部查询路径。"""
 
-    def __init__(self, slip_rows, manual_rows, portfolio_rows, closes):
+    def __init__(self, slip_rows, manual_rows, portfolio_rows, closes, trade_day=True):
         self.slip_rows = slip_rows
         self.manual_rows = manual_rows
         self.portfolio_rows = portfolio_rows
         self.closes = closes
+        self.trade_day = trade_day
 
     def execute(self, sql, params=None):
         s = str(sql)
@@ -87,7 +88,10 @@ class RoutingDB:
             return _Result(rows=[(c, px, TODAY) for c, px in self.closes.items()])
         if "trade_cash_snapshot" in s:
             return _Result(scalar_val=None)
-        if "FROM stock_master" in s or "FROM trade_calendar" in s:
+        if "FROM trade_calendar" in s:
+            # 是否交易日的 EXISTS 标量查询
+            return _Result(scalar_val=1 if self.trade_day else None)
+        if "FROM stock_master" in s:
             return _Result(rows=[])
         raise AssertionError(f"RoutingDB 未覆盖的 SQL: {s[:160]}")
 
@@ -137,3 +141,34 @@ class TestTodayGateCounts:
         r = today_gate(db, user_id=7, today=TODAY)
         assert r["today_buys"] == 0
         assert r["today_sells"] == 1
+        assert r["is_trade_day"] is True
+
+
+class TestTradeDayFlag:
+    """非交易日闸门要如实标注，而不是「今日 0 买 / 0 卖」装作交易日。"""
+
+    def test_non_trade_day_summary(self):
+        slip = [_slip_row(1, "600000", "浦发银行", "buy", 100, 10.0,
+                          date(2026, 11, 27), 100, 9000.0)]
+        db = RoutingDB(slip, [], [(1, "600000", "浦发银行", 100, 10.0, "SSE")],
+                       {"600000": 10.0}, trade_day=False)
+        r = today_gate(db, user_id=7, today=TODAY)
+        assert r["is_trade_day"] is False
+        assert r["summary"].startswith("非交易日")
+        assert r["allow_new_buy"] is True
+
+    def test_non_trade_day_with_violations(self):
+        # 非交易日也有成交（数据异常/夜市补录）时，越界信息不能被吞掉
+        slip = [_slip_row(1, "600000", "浦发银行", "buy", 100, 10.0,
+                          date(2026, 11, 27), 100, 9000.0)]
+        manual = [
+            _manual_row(9, "600001", "甲", 100, 12.0),
+            _manual_row(10, "300001", "乙", 100, 9.0),
+            _manual_row(11, "300002", "丙", 200, 8.0),
+        ]
+        portfolio = [(1, "600000", "浦发银行", 100, 10.0, "SSE")]
+        db = RoutingDB(slip, manual, portfolio, {"600000": 10.0}, trade_day=False)
+        r = today_gate(db, user_id=7, today=TODAY)
+        assert r["is_trade_day"] is False
+        assert r["summary"].startswith("非交易日")
+        assert any(v["rule"] == "max_new_buys_per_day" for v in r["violations"])

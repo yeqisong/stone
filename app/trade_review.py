@@ -1200,6 +1200,13 @@ def today_gate(db, user_id: int, today: Optional[_date] = None,
         if cached and now - cached[0] < GATE_CACHE_TTL:
             return cached[1]
     cfg = get_discipline(db, user_id)
+    # 周末/节假日打开页面时如实标注，而不是显示「今日 0 买 / 0 卖」装作交易日
+    try:
+        is_trade_day = bool(db.execute(text(
+            "SELECT 1 FROM trade_calendar WHERE cal_date=:d AND is_trade_day=true"
+        ), {"d": today}).scalar())
+    except Exception:
+        is_trade_day = True  # 日历缺失时不阻塞闸门展示
     rows = load_slip_rows(db, end=today, user_id=user_id)
     slip_end = max((r["trade_date"] for r in rows), default=None)
     manual_today = _manual_today(db, user_id, today) if (slip_end is None or slip_end < today) else []
@@ -1315,16 +1322,22 @@ def today_gate(db, user_id: int, today: Optional[_date] = None,
             "message": f"当前持仓 {len(positions)} 只，超过上限 {cfg['max_positions']} 只",
         })
     critical = [v for v in violations if v["level"] == "critical"]
+    day_label = "今日" if is_trade_day else "非交易日"
+    if violations:
+        summary = f"{day_label} {len(buys)} 买 / {len(sells)} 卖，{len(violations)} 项纪律越界"
+    elif today_rows:
+        summary = f"{day_label} {len(buys)} 买 / {len(sells)} 卖，纪律正常"
+    else:
+        summary = "非交易日，休市无成交" if not is_trade_day else "今日暂无成交记录"
     result = {
         "ok": True, "date": today.isoformat(), "checked": bool(today_rows),
+        "is_trade_day": is_trade_day,
         "today_buys": len(buys), "today_sells": len(sells),
         "today_buy_amount": round(sum(r["amount"] for r in buys), 2),
         "consecutive_loss_days": consec,
         "violations": violations,
         "allow_new_buy": not critical,
-        "summary": (f"今日 {len(buys)} 买 / {len(sells)} 卖，"
-                    f"{len(violations)} 项纪律越界" if violations else
-                    (f"今日 {len(buys)} 买 / {len(sells)} 卖，纪律正常" if today_rows else "今日暂无成交记录")),
+        "summary": summary,
     }
     if use_cache and today == _date.today():
         _GATE_CACHE[user_id] = (time.monotonic(), result)
