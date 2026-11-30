@@ -515,7 +515,7 @@ PERMISSION_NODES = [
         'type': 'admin',
         'parent': None,
         'route': 'o',
-        'api': 'GET /api/settings、GET /api/settings/preference、/llm_config、/llm_config/metrics',
+        'api': 'GET /api/settings、GET /api/settings/preference、/llm_config（档位列表）、/llm_config/metrics',
         'note': '仅 admin；序列化层强制脱敏 api_key/deepseek_key',
     },
     {
@@ -524,7 +524,7 @@ PERMISSION_NODES = [
         'type': 'sensitive',
         'parent': 'system.settings.view',
         'route': '',
-        'api': 'POST /settings/toggle_strategy、/preference、/update_params、/deepseek_key、POST /llm_config、/llm_config/test',
+        'api': 'POST /settings/toggle_strategy、/preference、/update_params、/deepseek_key、POST /llm_config（保存档位）、/llm_config/activate、/llm_config/delete、/llm_config/test',
         'note': 'LLM Key/全局偏好仅 A；base_url 域名白名单',
     },
     {

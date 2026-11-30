@@ -241,15 +241,23 @@ def set_deepseek_key(body: DeepSeekKey, user: str = Depends(optional_auth)):
 
 
 # ═══════════════════════════════════════════════
-#  LLM 运行时配置（状态页「大模型配置」卡片；news_summary/xueqiu_sentiment 共用）
+#  LLM 运行时配置（系统设置「LLM 运行时配置」卡片；多档位可切换启用）
+#  news_summary/xueqiu_sentiment/Agent 共用启用中档位（get_llm_settings）
 # ═══════════════════════════════════════════════
 
 class LLMConfig(BaseModel):
+    id: str = ""            # 空=新增档位
+    name: str = ""
     api_key: str = ""       # 空=保留已存值
     base_url: str = ""
     model: str = ""
     rpm: int = 0            # 0=保留已存值/默认
     workers: int = 0
+    activate: bool = False  # 保存后设为启用
+
+
+class LLMProfileRef(BaseModel):
+    id: str
 
 
 def _read_llm_row(db):
@@ -267,21 +275,40 @@ def _write_llm_row(db, cfg):
     db.commit()
 
 
+def _load_llm_profiles(db):
+    """读档位并归一化（旧平铺结构自动迁移为第一档位）。"""
+    from app.llm_runtime import read_profiles
+    return read_profiles(db)
+
+
 @router.get("/llm_config")
 def get_llm_config(user: str = Depends(optional_auth)):
-    """LLM 运行时配置（key 只回尾号掩码，明文不出接口）。"""
-    from app.llm_runtime import get_llm_settings
+    """LLM 档位列表（key 只回尾号掩码，明文不出接口）；顶层字段为启用中档位快照（兼容）。"""
     db = get_sync_db()
     try:
-        llm = get_llm_settings(db)
-        saved = _read_llm_row(db)
-        key = llm["api_key"]
+        data = _load_llm_profiles(db)
+        profiles = []
+        for p in data["profiles"]:
+            key = p.get("api_key") or ""
+            profiles.append({
+                "id": p["id"], "name": p.get("name") or "",
+                "configured": bool(key),
+                "key_tail": key[-4:] if key else "",
+                "base_url": p.get("base_url") or "",
+                "model": p.get("model") or "",
+                "rpm": int(p.get("rpm") or 0),
+                "workers": int(p.get("workers") or 0),
+            })
+        active = next((p for p in profiles if p["id"] == data["active_id"]), None)
         return {
-            "configured": bool(key),
-            "key_tail": key[-4:] if key else "",
-            "has_env_fallback": bool(saved.get("api_key")),
-            "base_url": llm["base_url"], "model": llm["model"],
-            "rpm": llm["rpm"], "workers": llm["workers"],
+            "active_id": data["active_id"], "profiles": profiles,
+            # 启用中档位快照（模型执行监测卡等沿用旧字段）
+            "configured": bool(active and active["configured"]),
+            "key_tail": active["key_tail"] if active else "",
+            "base_url": active["base_url"] if active else "",
+            "model": active["model"] if active else "",
+            "rpm": active["rpm"] if active else 0,
+            "workers": active["workers"] if active else 0,
         }
     finally:
         db.close()
@@ -289,38 +316,92 @@ def get_llm_config(user: str = Depends(optional_auth)):
 
 @router.post("/llm_config")
 def save_llm_config(body: LLMConfig, user: str = Depends(optional_auth)):
-    """保存 LLM 配置。api_key 留空=保留已存值（明文不回传前端，避免覆盖）。"""
+    """保存单个 LLM 档位。id 空=新增；api_key 留空=保留已存值（明文不回传前端，避免覆盖）。"""
+    import uuid
     db = get_sync_db()
     try:
-        cfg = _read_llm_row(db)
+        data = _load_llm_profiles(db)
+        profiles = data["profiles"]
+        pid = body.id.strip()
+        if pid:
+            target = next((p for p in profiles if p["id"] == pid), None)
+            if target is None:
+                raise HTTPException(404, f"档位不存在: {pid}")
+        else:
+            pid = uuid.uuid4().hex[:8]
+            target = {"id": pid}
+            profiles.append(target)
+        if body.name.strip():
+            target["name"] = body.name.strip()
         if body.api_key.strip():
-            cfg["api_key"] = body.api_key.strip()
+            target["api_key"] = body.api_key.strip()
         if body.base_url.strip():
-            cfg["base_url"] = body.base_url.strip()
+            target["base_url"] = body.base_url.strip()
         if body.model.strip():
-            cfg["model"] = body.model.strip()
+            target["model"] = body.model.strip()
         if body.rpm > 0:
-            cfg["rpm"] = body.rpm
+            target["rpm"] = body.rpm
         if body.workers > 0:
-            cfg["workers"] = body.workers
-        _write_llm_row(db, cfg)
-        return {"ok": True, "key_tail": (cfg.get("api_key") or "")[-4:]}
+            target["workers"] = body.workers
+        active_id = data["active_id"]
+        if body.activate or not active_id:
+            active_id = pid
+        _write_llm_row(db, {"active_id": active_id, "profiles": profiles})
+        return {"ok": True, "id": pid, "active_id": active_id,
+                "key_tail": (target.get("api_key") or "")[-4:]}
+    finally:
+        db.close()
+
+
+@router.post("/llm_config/activate")
+def activate_llm_config(body: LLMProfileRef, user: str = Depends(optional_auth)):
+    """切换启用中的 LLM 档位（全局生效，无需重启）。"""
+    db = get_sync_db()
+    try:
+        data = _load_llm_profiles(db)
+        if not any(p["id"] == body.id for p in data["profiles"]):
+            raise HTTPException(404, f"档位不存在: {body.id}")
+        _write_llm_row(db, {"active_id": body.id, "profiles": data["profiles"]})
+        return {"ok": True, "active_id": body.id}
+    finally:
+        db.close()
+
+
+@router.post("/llm_config/delete")
+def delete_llm_config(body: LLMProfileRef, user: str = Depends(optional_auth)):
+    """删除 LLM 档位。至少保留一套；删除启用中档位时回落到第一个剩余档位。"""
+    db = get_sync_db()
+    try:
+        data = _load_llm_profiles(db)
+        rest = [p for p in data["profiles"] if p["id"] != body.id]
+        if len(rest) == len(data["profiles"]):
+            raise HTTPException(404, f"档位不存在: {body.id}")
+        if not rest:
+            raise HTTPException(422, "至少保留一套配置，不能删除")
+        active_id = data["active_id"]
+        if active_id == body.id:
+            active_id = rest[0]["id"]
+        _write_llm_row(db, {"active_id": active_id, "profiles": rest})
+        return {"ok": True, "active_id": active_id}
     finally:
         db.close()
 
 
 @router.post("/llm_config/test")
 def test_llm_config(body: LLMConfig, user: str = Depends(optional_auth)):
-    """连通性测试：优先用请求携带的覆盖值，未带则用已存配置。单次小请求计耗时。"""
+    """连通性测试：显式覆盖值 > 指定档位(id) > 启用中档位。单次小请求计耗时。"""
     import time as _t
     from openai import OpenAI
-    from app.llm_runtime import get_llm_settings
     db = get_sync_db()
     try:
+        data = _load_llm_profiles(db)
+        prof = next((p for p in data["profiles"] if p["id"] == body.id.strip()), None) \
+            if body.id.strip() else None
+        from app.llm_runtime import get_llm_settings
         llm = get_llm_settings(db)
-        key = body.api_key.strip() or llm["api_key"]
-        base = body.base_url.strip() or llm["base_url"]
-        model = body.model.strip() or llm["model"]
+        key = body.api_key.strip() or (prof or {}).get("api_key") or llm["api_key"]
+        base = body.base_url.strip() or (prof or {}).get("base_url") or llm["base_url"]
+        model = body.model.strip() or (prof or {}).get("model") or llm["model"]
         if not key:
             return {"ok": False, "error": "未配置 API Key"}
         t0 = _t.time()
