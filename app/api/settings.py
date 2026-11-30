@@ -418,8 +418,13 @@ def test_llm_config(body: LLMConfig, user: str = Depends(optional_auth)):
             return {"ok": bool(content), "latency_ms": dt, "model": model,
                     "sample": content[:80], "error": "" if content else "返回内容为空（思考型模型请增大 max_tokens 或降低温度）"}
         except Exception as e:
+            msg = f"{type(e).__name__}: {str(e)[:180]}"
+            # 404 几乎总是 base_url 路径错（实测案例：DeepSeek 误填 /anthropic
+            # SDK 专用路径）——给出针对性修正提示，不让人猜
+            if '404' in msg or 'not_found' in msg.lower():
+                msg += "（404 多为 Base URL 不对：应填 OpenAI 兼容端点根地址，如 https://api.deepseek.com，系统自动拼 /chat/completions）"
             return {"ok": False, "latency_ms": int((_t.time() - t0) * 1000),
-                    "model": model, "error": f"{type(e).__name__}: {str(e)[:180]}"}
+                    "model": model, "error": msg}
     finally:
         db.close()
 

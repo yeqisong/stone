@@ -98,6 +98,7 @@
             <label class="field">
               <span class="field-label">Base URL</span>
               <n-input v-model:value="editing.base_url" placeholder="https://..." />
+              <span class="field-hint">OpenAI 兼容端点根地址（系统自动拼 /chat/completions）；勿填 /anthropic 等 SDK 专用路径。</span>
             </label>
             <label class="field">
               <span class="field-label">RPM 限速</span>

@@ -259,6 +259,27 @@ class TestLLMConfigAPI(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "未配置 API Key")
 
+    def test_test_endpoint_404_gets_base_url_hint(self):
+        """404（base_url 路径错，如误填 /anthropic）应在错误文案里附修正提示。"""
+        self.db.params = {"active_id": "p1", "profiles": [
+            {"id": "p1", "name": "错路径", "api_key": "k", "base_url": "https://x/anthropic",
+             "model": "m"}]}
+
+        class _NotFound(Exception):
+            pass
+
+        import app.llm_runtime as rt
+        fake_client = type("C", (), {})()
+        fake_client.chat = type("Ch", (), {})()
+        fake_client.chat.completions = type("Cc", (), {})()
+        fake_client.chat.completions.create = lambda **kw: (_ for _ in ()).throw(
+            _NotFound("Error code: 404 - {'error': {'message': 'Not Found', 'type': 'not_found_error'}}"))
+        with patch.object(rt, "build_client", lambda *a, **kw: fake_client):
+            out = self.S.test_llm_config(self.S.LLMConfig(id="p1"), user="tester")
+        self.assertFalse(out["ok"])
+        self.assertIn("404", out["error"])
+        self.assertIn("OpenAI 兼容端点", out["error"], "404 应附 base_url 修正提示")
+
 
 if __name__ == "__main__":
     unittest.main()
